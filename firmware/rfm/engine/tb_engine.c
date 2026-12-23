@@ -1344,7 +1344,8 @@ static int32_t syn_out[TB_TRACKS][TB_BLOCK] TB_LOWBUF;   /* (LOWBUF: the pool ke
                                                          * written whole by syn_job before it is read) */
 static unsigned syn_n;
 static int32_t syn_lp[TB_TRACKS], syn_lc[TB_TRACKS];
-static tb_syn_ctx_t syn_ctx[TB_TRACKS];                /* each synth's block, worked out here before the job */
+static tb_syn_ctx_t syn_ctx[TB_TRACKS] __attribute__((section(".bss.syn_ctx")));   /* each synth's block, worked out here
+                                                         * before the job (the RAM region: the pool is full) */
 static uint8_t syn_vm1[TB_TRACKS], syn_vm0[TB_TRACKS]; /* its voices: the second core's, this one's */
 static uint8_t c1_late;                               /* a job still on the second core, past its block (1 synths, 2 buses) */
 static uint8_t syn_owned;                             /* the synth tracks it holds while late: not rendered here */
@@ -1407,10 +1408,11 @@ static void syn_job(uint32_t mask)
         if ((mask >> t) & 1u) {
             a = PF_T();
             memset(syn_out[t], 0, syn_n * sizeof syn_out[t][0]);
+            memset(syn_ctx[t].fr[1], 0, sizeof syn_ctx[t].fr[1]);   /* (done again here if the second core is given up) */
             if ((trk_c1 >> t) & 1u)
                 gen_track(t, syn_out[t], syn_n);
             else
-                tb_syn_voices(&V[t].syn, &syn_ctx[t], syn_out[t], syn_vm1[t]);
+                tb_syn_voices(&V[t].syn, &syn_ctx[t], syn_out[t], syn_vm1[t] | 256u);
             c = PF_T() - a;
             trk_acc[t] += c;
             if ((trk_c1 >> t) & 1u)
@@ -1433,6 +1435,7 @@ static void render_tracks(int32_t (*buf)[TB_BLOCK], unsigned n, int split)
     for (t = 0; t < TB_TRACKS; t++) {
         tb_track_t *tr = &tb_proj.trk[t];
         memset(buf[t], 0, n * sizeof(int32_t));
+        syn_ctx[t].fon = 0;
         if (tr->machine != vm[t]) {                   /* another machine here: what the last one held, cleared (audit 2:
                                                        * a synth's voices stayed "live" for ever under the 909, to ring
                                                        * again, stale, the day the synth came back) */
@@ -1523,7 +1526,8 @@ static void render_tracks(int32_t (*buf)[TB_BLOCK], unsigned n, int split)
         if (tr->machine == TB_M_SYNTH && TB_HAS_SYNTH) {
             tb_syn_step = step_samples();
             P = prm(t);
-            tb_syn_render(&V[t].syn, P, buf[t], n, lfo_pitch(t), lfo_cutoff(t));
+            tb_syn_begin(&V[t].syn, P, n, lfo_pitch(t), lfo_cutoff(t), &syn_ctx[t]);
+            tb_syn_voices(&V[t].syn, &syn_ctx[t], buf[t], 0xFu);
         } else {
             if (!split)
                 trk_p[t] = prm(t), trk_lp[t] = lfo_pitch(t);
@@ -1556,8 +1560,12 @@ static void tracks_join(int32_t (*buf)[TB_BLOCK], unsigned n, int split)
                     else
                         memcpy(buf[t], syn_out[t], n * sizeof buf[t][0]);
                 }
-        } else
+        } else {
             c1_late = 1, syn_owned = (uint8_t)mask, tb_c1_late_count++;   /* (late: those tracks silent this block) */
+            for (t = 0; t < TB_TRACKS; t++)           /* (nor their fractions read: it is still writing them) */
+                if ((mask >> t) & 1u)
+                    syn_ctx[t].fon = 0;
+        }
     }
     if (split && !c1_late)                            /* each piece's cost for the next block */
         for (t = 0; t < TB_TRACKS; t++) {
@@ -1903,7 +1911,7 @@ static inline int32_t rz15(int32_t a, int32_t k)
 
 /* a DC blocker (a one-pole high-pass at ~3.5 Hz, Q16 states): what is no sound (an offset the effects' rounding
  * leaves, that the master's drive and EQ would raise) never reaches the output */
-static void dc_block(int32_t *x, unsigned n, int64_t *st)
+static void dc_block(int32_t *x, int32_t *fr, unsigned n, int64_t *st)   /* (fr: + the 4 bits dropped, in 1/256) */
 {
     /* y = x - x1 + y1 (1 - 2^-11): 3.4 Hz (21 Nov 2026: 32-bit sums, no 64-bit multiply a sample - the FM-1's are
      * calls; the state 4 bits finer, the music being 16-bit with headroom) */
@@ -1921,7 +1929,7 @@ static void dc_block(int32_t *x, unsigned n, int64_t *st)
         acc += ((in - x1) << 4) - (acc >> 11) - (acc > 0);   /* (the shift rounds down: +1 on the positive side,
                                                                 *  so it settles at exactly 0, as the silence needs) */
         x1 = in;
-        x[i] = acc >> 4;
+        x[i] = acc >> 4, fr[i] += (acc & 15) << 4;
     }
     st[0] = x1, st[1] = acc;
 }
@@ -2000,6 +2008,9 @@ static void follow(uint32_t tl, uint32_t done)        /* at a 32nd's start: how 
         lim *= 2;                                     /* (more than a sixteenth: quicker) */
     ck.adj = tb_clamp(e / 2, -lim, lim);
 }
+/* (fork, Dec 2026) the mix's fraction, left and right, in 1/256 of a 16-bit step: what the products above it drop, the
+ * output being 24-bit; zeros between two renders */
+static int32_t mixfl[TB_BLOCK] __attribute__((section(".bss.mixfl"))), mixfr[TB_BLOCK] __attribute__((section(".bss.mixfr")));
 void tb_engine_render(int32_t *out, unsigned n)
 {
     static int32_t buf[TB_TRACKS][TB_BLOCK];
@@ -2474,9 +2485,17 @@ void tb_engine_render(int32_t *out, unsigned n)
                 } else
 #endif
                 if (!echo) {
-                    for (i = 0; i < len; i++) {
-                        mixl[done + i] += tb_mul15(sv[i], a1);
-                        mixr[done + i] += tb_mul15(sv[i], a2);
+                    for (i = 0; i < len; i++) {       /* (tb_mul15, what it drops kept) */
+                        int32_t h = sv[i] >> 15, l1 = (sv[i] & 0x7FFF) * a1, l2 = (sv[i] & 0x7FFF) * a2;
+                        mixl[done + i] += h * a1 + (l1 >> 15), mixfl[done + i] += (l1 & 0x7FFF) >> 7;
+                        mixr[done + i] += h * a2 + (l2 >> 15), mixfr[done + i] += (l2 & 0x7FFF) >> 7;
+                    }
+                    if (syn_ctx[t].fon) {             /* (and what its synth dropped) */
+                        const int16_t *f0 = syn_ctx[t].fr[0], *f1 = syn_ctx[t].fr[1];
+                        for (i = 0; i < len; i++) {
+                            int32_t f = f0[i] + f1[i];
+                            mixfl[done + i] += (f * a1) >> 15, mixfr[done + i] += (f * a2) >> 15;
+                        }
                     }
                     if (rcho)                         /* (a first-version lead: its chorus send) */
                         for (i = 0; i < len; i++)
@@ -2584,18 +2603,27 @@ void tb_engine_render(int32_t *out, unsigned n)
     {
         static int64_t dcs[2][2];
         static uint32_t quiet;
+        static int32_t cut = 32768;                   /* Q15: the fade once it is quiet */
         int32_t pk = 0;
-        dc_block(mixl, n, dcs[0]);                    /* (before the master: its drive never sees an offset) */
-        dc_block(mixr, n, dcs[1]);
+        int hot = tb_proj.fx.comp || tb_proj.fx.drive || (tb_proj.fx.dist_type && tb_proj.fx.dist_mix);
+        dc_block(mixl, mixfl, n, dcs[0]);             /* (before the master: its drive never sees an offset) */
+        dc_block(mixr, mixfr, n, dcs[1]);
         for (i = 0; i < n; i++) {
             int32_t a = mixl[i] < 0 ? -mixl[i] : mixl[i], b = mixr[i] < 0 ? -mixr[i] : mixr[i];
             pk = a > pk ? a : pk, pk = b > pk ? b : pk;
         }
         /* and no sound at all once what is left is under -60 dB for 50 ms (the tails' last whisper, that the master's
-         * compressor, drive and fuzz at their top would otherwise raise into a hiss after the music has stopped) */
-        quiet = pk < 33 ? quiet + n : 0u;
-        if (quiet > 2205u)
-            memset(mixl, 0, n * sizeof *mixl), memset(mixr, 0, n * sizeof *mixr);
+         * compressor, drive and fuzz at their top would otherwise raise into a hiss after the music has stopped);
+         * none of them on (fork, Dec 2026): under the last 16-bit step. Faded, a sixteenth less a block, not cut */
+        quiet = pk < (hot ? 33 : 2) ? quiet + n : 0u;
+        if (!quiet)
+            cut = 32768;
+        else if (quiet > 2205u) {
+            cut -= cut >> 4;
+            for (i = 0; i < n; i++)                   /* (rounded to zero: it ends at exactly 0) */
+                mixl[i] = mixl[i] * cut / 32768, mixr[i] = mixr[i] * cut / 32768;
+            memset(mixfl, 0, n * sizeof *mixfl), memset(mixfr, 0, n * sizeof *mixfr);
+        }
     }
     if (TB_HAS_MASTER)
         tb_fx_master(&tb_proj.fx, mixl, mixr, n);
@@ -2612,23 +2640,24 @@ void tb_engine_render(int32_t *out, unsigned n)
     }
     {
         static int64_t dco[2][2];
-        dc_block(mixl, n, dco[0]);                    /* (and after it: the drive's own offset, the extras') */
-        dc_block(mixr, n, dco[1]);
+        dc_block(mixl, mixfl, n, dco[0]);              /* (and after it: the drive's own offset, the extras') */
+        dc_block(mixr, mixfr, n, dco[1]);
     }
     if (pf(TB_PF_STUTTER)) {                          /* STUTTER: the sound cut on every other 32nd */
         for (i = 0; i < n; i++) {
             uint32_t ph = (now - n + i) % (sps / 2u ? sps / 2u : 1u);
             if (ph >= sps / 4u)
-                mixl[i] = mixr[i] = 0;
+                mixl[i] = mixr[i] = mixfl[i] = mixfr[i] = 0;
         }
     }
     /* the ceiling: a limiter that sees the whole block before it plays it (2.9 ms ahead): the gain falls to what
      * keeps the block's peak at the ceiling within its first 16 samples, and comes back over ~200 ms. The ceiling:
      * -1 dBFS; the FM-1 -3 dBFS (13 Nov 2026: its output saturated easily; RAVE FM 2 too) */
     {
-        int32_t pk = 0, target;
+        int32_t pk = 0, target, fany = 0;
         static int32_t g = 32767;                           /* Q15 */
         for (i = 0; i < n; i++) {
+            fany |= mixfl[i] | mixfr[i];
             int32_t a = mixl[i] < 0 ? -mixl[i] : mixl[i], b = mixr[i] < 0 ? -mixr[i] : mixr[i];
             if (a > pk)
                 pk = a;
@@ -2641,21 +2670,31 @@ void tb_engine_render(int32_t *out, unsigned n)
         enum { CEIL = 29204, KNEE = 31000 };
 #endif
         target = pk > CEIL ? (int32_t)(CEIL * 32767 / pk) : 32767;   /* (CEIL x 32767 < 2^31: 32 bits) */
-        if (!pk && g == 32767) {                      /* (silence, the gain at rest: zeros, the same) */
+        if (!pk && !fany && g == 32767) {                      /* (silence, the gain at rest: zeros, the same) */
             memset(out, 0, 2u * n * sizeof *out);
             n = 0;
         }
         for (i = 0; i < n; i++) {
-            int32_t s, sr;
+            int32_t s, sr, gq;
             if (target < g)
                 g -= (g - target + 15) / (int32_t)(i < 16u ? 16u - i : 1u);
             else
                 g += (32767 - g) >> 12;
-            s = tb_knee(tb_mul15(mixl[i], g), KNEE);       /* (g <= 32767: as the 64-bit product - tb_dsp.h) */
-            sr = tb_knee(tb_mul15(mixr[i], g), KNEE);
-            out[2 * i] = tb_clamp(s, -32767, 32767) * 256;  /* Q15 -> Q23 */
-            out[2 * i + 1] = tb_clamp(sr, -32767, 32767) * 256;
+            gq = g == 32767 ? 32768 : g;              /* (at rest: the sound as it is) */
+            if (mixl[i] < KNEE && mixl[i] > -KNEE)    /* (straight in Q23, its fraction with it) */
+                out[2 * i] = tb_mul15(mixl[i] * 256 + mixfl[i], gq);
+            else {
+                s = tb_knee(tb_mul15(mixl[i], g), KNEE);   /* (g <= 32767: as the 64-bit product - tb_dsp.h) */
+                out[2 * i] = tb_clamp(s, -32767, 32767) * 256;  /* Q15 -> Q23 */
+            }
+            if (mixr[i] < KNEE && mixr[i] > -KNEE)
+                out[2 * i + 1] = tb_mul15(mixr[i] * 256 + mixfr[i], gq);
+            else {
+                sr = tb_knee(tb_mul15(mixr[i], g), KNEE);
+                out[2 * i + 1] = tb_clamp(sr, -32767, 32767) * 256;
+            }
         }
+        memset(mixfl, 0, sizeof mixfl), memset(mixfr, 0, sizeof mixfr);
     }
     for (t = 0; t < TB_TRACKS; t++)
         if (active[t])
