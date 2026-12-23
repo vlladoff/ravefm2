@@ -69,7 +69,8 @@ Out of the box the six tracks are: **1 KICK · 2 BREAK · 3 909 · 4 BASS · 5 L
 3. The FM-1 restarts on the RAVE FM logo, then the HOME screen.
 
 **Going back** to M-VAVE's official V15 (or any other firmware) works the same way: install the other `.fwsc`.
-RAVE FM 2's package identity is `FM-1_180`.
+RAVE FM 2's package identity is `FM-1_180`, this fork's too: which version is on the FM-1, **hold HOME** and look at the
+line under the projects (`V2.2.0-B1  CPU ...`, it takes turns with other figures).
 
 > Your projects are kept in the FM-1's flash. Installing another firmware may erase them - keep that in mind before
 > switching.

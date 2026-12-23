@@ -9,6 +9,7 @@ Tested on the PC and in the fm1-emu emulator, not yet on a real FM-1. The update
 ### Added
 - **OTT** on every track (FX > EXTRA > TYPE: OTT): a two-band upward and downward compressor into a soft clip, with DEPTH,
   TIME and X-OVER. The law is JIANT FM's.
+- The version on the screen: hold HOME (PROJECTS), the line under the places, beside the CPU's load: V2.2.0-B1.
 
 ### Fixed
 - A long note's tail was cut dead at about -66 dB: it now fades out by itself (measured down to -92 dB). With

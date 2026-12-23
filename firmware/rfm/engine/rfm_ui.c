@@ -2493,6 +2493,7 @@ static void menu_glo(const tb_view_t *v)
     }
 }
 
+#define RFM_VERSION "V2.2.0-B1"                          /* (fork) this version (CHANGELOG.md), on the PROJECTS page */
 static void menu_sys(const tb_view_t *v)
 {
     int i;
@@ -2531,7 +2532,7 @@ static void menu_sys(const tb_view_t *v)
         else if (v->prof_pg == 4)
             snprintf(b, sizeof b, "CHN %u  RIS %u  MST %u%%", M[10], M[11], M[12]);
         else
-            snprintf(b, sizeof b, "CPU %u%%  -  %lu DROPOUT%s", (unsigned)v->audio_pct, (unsigned long)v->dropouts,
+            snprintf(b, sizeof b, RFM_VERSION "  CPU %u%%  -  %lu DROPOUT%s", (unsigned)v->audio_pct, (unsigned long)v->dropouts,
                      v->dropouts == 1u ? "" : "S");
         gfx_text(&TB_FONT_S, 120, 178, b,
                  v->prof_pg == 0 && (v->dropouts || v->audio_pct >= 85u) ? gfx_heat(240) : GREY, 255, GFX_CENTER);
