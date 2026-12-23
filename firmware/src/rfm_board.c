@@ -28,7 +28,8 @@ static volatile struct fm1_audio_stats rfm_stats;
 static uint8_t rfm_over;                            /* blocks in a row that took (nearly) all their time */
 static uint16_t rfm_heavy_hold;                     /* blocks before tb_heavy may step down */
 static volatile uint32_t rfm_skipped;               /* blocks let go silent to keep the FM-1 answering */
-static volatile uint32_t rfm_hush;                  /* (fork) until this ms: faded out, the flash being written */
+static volatile uint32_t rfm_hush;                  /* (fork) until this ms: faded out, the flash being written (0: no) */
+static volatile uint8_t rfm_zero;                   /* .. blocks in a row all at gain 0: 2, and both halves are silent */
 static volatile uint32_t rfm_blk_t0;                /* when this block's render began (TIMER4): the second core's deadline */
 
 void fm1_alnk0_irq(void)                            /* via isr_alnk0 (hal/fm1_isr.S) */
@@ -44,8 +45,12 @@ void fm1_alnk0_irq(void)                            /* via isr_alnk0 (hal/fm1_is
     if (p & FM1_AUDIO_HALF) {
         uint32_t half = fm1_audio_free_half(), i, used, g = rfm_gain, gt = rfm_gain_target;
         int32_t *o = &abuf[half * HALF_WORDS];
-        if (rfm_hush && (int32_t)(rfm_hush - fm1_ms) > 0)
-            gt = 0;
+        if (rfm_hush) {
+            if ((int32_t)(rfm_hush - fm1_ms) > 0)
+                gt = 0;
+            else
+                rfm_hush = 0;
+        }
         fm1_audio_ack_half();                       /* first: a flip during a late render stays pending */
         if (half == rfm_last_half)
             rfm_stats.overruns++;                   /* the other half was never rendered */
@@ -63,6 +68,7 @@ void fm1_alnk0_irq(void)                            /* via isr_alnk0 (hal/fm1_is
             rfm_over = 0, rfm_skipped++;
         } else if (rfm_audio_on) {
             tb_engine_render(o, HALF_FRAMES);
+            rfm_zero = g | gt ? 0u : rfm_zero < 2u ? (uint8_t)(rfm_zero + 1u) : 2u;
             for (i = 0; i < HALF_FRAMES; i++) {     /* |Q23| * 181 < 2^31: no 64-bit product */
                 if (g < gt)
                     g++;
@@ -448,12 +454,12 @@ int fm1_midi_send(const uint8_t *m, size_t n)       /* 0: queued (or nobody list
 #define RFM_FL_SIZE (FL_DATA_HI - FL_DATA_LO)
 static uint8_t rfm_fl_page[256] __attribute__((aligned(4)));
 /* (fork) before the flash is written (the interrupts off, the audio's buffer zeroed: storage_hw.c): the sound faded out
- * in 4 ms instead of cut, and back 12 ms after the last write */
+ * in 4 ms and heard to its end (both halves of the buffer silent) instead of cut; back 24 ms after the last write */
 static void rfm_fl_hush(void)
 {
     uint32_t t0 = fm1_ticks();
-    rfm_hush = (fm1_ms + 12u) | 1u;
-    while (rfm_audio_on && rfm_gain && fm1_ticks() - t0 < 10000u * FM1_TICKS_PER_US)
+    rfm_hush = (fm1_ms + 24u) | 1u;
+    while (rfm_audio_on && rfm_zero < 2u && fm1_ticks() - t0 < 20000u * FM1_TICKS_PER_US)
         ;
 }
 static int rfm_fl_in(uint32_t off, size_t n) { return flash_ok && off <= RFM_FL_SIZE && n <= RFM_FL_SIZE - off; }
