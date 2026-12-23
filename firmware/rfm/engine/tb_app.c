@@ -268,9 +268,9 @@ static const char *const DRIVE_NAME[4] = {"OFF", "OVERDRIVE", "DIST", "FUZZ"};
 #define NDRIVE 4
 #endif
 #if TB_HAS_INS_MOD
-static const char *const MOD_NAME[4] = {"OFF", "RING", "AUTO-WAH", "COMP"};
-static const uint8_t MOD_TYPE[4] = {TB_INS_OFF, TB_INS_RING, TB_INS_WAH, TB_INS_COMP};
-#define NMOD 4
+static const char *const MOD_NAME[5] = {"OFF", "RING", "AUTO-WAH", "COMP", "OTT"};
+static const uint8_t MOD_TYPE[5] = {TB_INS_OFF, TB_INS_RING, TB_INS_WAH, TB_INS_COMP, TB_INS_OTT};
+#define NMOD 5
 #else   /* (the FM-1: the PHASER, once a stacked effect, is EXTRA's) */
 static const char *const MOD_NAME[3] = {"OFF", "PHASER", "COMP"};
 static const uint8_t MOD_TYPE[3] = {TB_INS_OFF, TB_INS_PHASER, TB_INS_COMP};
@@ -1186,7 +1186,7 @@ static void set(unsigned ref, int v)
             static const uint8_t D[TB_NINS][3] = {{0, 0, 0}, {60, 70, 100}, {60, 60, 100}, {50, 60, 90}, {64, 20, 100},
                                                  {50, 64, 90}, {40, 60, 60}, {30, 60, 70}, {30, 70, 60}, {60, 70, 0},
                                                  {50, 0, 90}, {60, 40, 0}, {40, 40, 0}, {60, 60, 0}, {64, 70, 100},
-                                                 {60, 60, 40}};
+                                                 {60, 60, 40}, {76, 48, 47}};
             ins->p[0] = D[b % TB_NINS][0], ins->p[1] = D[b % TB_NINS][1], ins->p[2] = D[b % TB_NINS][2];
         }
         *f = b;
