@@ -6,13 +6,13 @@
 
 const char *const TB_INS_NAME[TB_NINS] = {"OFF", "OVERDRIVE", "DIST", "FUZZ", "LO-FI", "FOLD", "CHORUS", "FLANGER",
                                           "PHASER", "TREMOLO", "RING MOD", "FILTER LP", "FILTER HP", "FILTER BP",
-                                          "AUTO-WAH", "COMPRESS."};
+                                          "AUTO-WAH", "COMPRESS.", "OTT"};
 const char *const TB_INS_KNOB[TB_NINS][3] = {
     {0, 0, 0}, {"GAIN", "TONE", "MIX"}, {"GAIN", "TONE", "MIX"}, {"GAIN", "TONE", "MIX"}, {"BITS", "RATE", "MIX"},
     {"FOLD", "SYMM", "MIX"}, {"SPEED", "AMOUNT", "MIX"}, {"SPEED", "AMOUNT", "RETURN"},
     {"SPEED", "AMOUNT", "RETURN"}, {"SPEED", "AMOUNT", "SHAPE"}, {"FREQ", "SPEED", "MIX"},
     {"CUTOFF", "RESO", "DRIVE"}, {"CUTOFF", "RESO", "DRIVE"}, {"CUTOFF", "RESO", "DRIVE"}, {"DIR", "RESO", "MIX"},
-    {"AMOUNT", "SPEED", "GAIN"}};
+    {"AMOUNT", "SPEED", "GAIN"}, {"DEPTH", "TIME", "X-OVER"}};
 
 void tb_ins_init(tb_ins_t *s) { memset(s, 0, sizeof *s); }
 
@@ -232,6 +232,9 @@ void tb_ins_run(const tb_ins_set_t *c, tb_ins_t *s, int32_t *x, unsigned n)
         }
         break;
     }
+    case TB_INS_OTT:
+        tb_ott_run(s, p1, p2, p3, x, n);
+        break;
     default:
         break;
     }
