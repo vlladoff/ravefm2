@@ -4157,11 +4157,13 @@ void tb_app_init(void)
         tb_engine_default_project();                  /* (powered on: a clean project; the saved ones in the MENU) */
         tb_proj.palette = GFX_PAL_DEFAULT;            /* (the yellow, the first time) */
 #if !TB_LITE
-        {                                             /* (the colour and the light the last saved project had: kept) */
+        {                                             /* (the colour and the light the last saved project had: kept;
+                                                       * fork: the clock it followed and NOTES IN too) */
             unsigned last;
             if (tb_store_load_last(&last)) {
-                uint8_t pal = tb_proj.palette, pad = tb_proj.pad;
+                uint8_t pal = tb_proj.palette, pad = tb_proj.pad, sy = tb_proj.sync, ni = tb_proj.notes_in;
                 tb_engine_default_project();
+                tb_proj.sync = sy, tb_proj.notes_in = ni;
                 tb_proj.palette = pal < GFX_NPAL ? pal : GFX_PAL_DEFAULT, tb_proj.pad = (uint8_t)(pad & 3u);
             }
         }
