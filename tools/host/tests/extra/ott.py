@@ -31,6 +31,20 @@ def panel(h):
              + ("" if there else f"; the knobs did not get there: {kn[1][-1:]}"))
 
 
+def hum(h):
+    """track 5 (the lead), FLANGER and its RETURN, TREMOLO and OTT's DEPTH at their tops, one short note: silent again (the
+    flanger's feedback rounds for ever, some steps of 16 bits, that OTT would bring up)"""
+    os.environ["RFM_KNOBLOG"] = "1"
+    err, a = h.run("rfm_shot", "W2800 " + "E1,1 " * 4 + "W100 B2 W200 " + "E0,1 " * 2 + "W200 E2,127 W100 E5,127 W100 " + "E0,1 " * 2
+                   + "W200 E2,127 W100 E0,1 W200 " + "E2,1 " * 4 + "W100 E3,127 W300 K12 W20000", wav=True)
+    del os.environ["RFM_KNOBLOG"]
+    kn = re.findall(r"KNOB (\d) \+\d+ from (\d+) \[0\.\.(\d+)\]", err)
+    there = ("0", "3", "4") in kn and len(kn) == 8        # (FLANGER 2, TREMOLO 1, TYPE 4, DEPTH 1)
+    pk, end = np.abs(a).max(), np.abs(a[-h.FS:]).max()
+    h.record("EXTRA-OTT-HUM", "PASS" if there and pk > 1000 and end == 0 else "FAIL",
+             f"a note's peak {pk:.0f}, the last of 20 s {end:.2f} (0)" + ("" if there else f"; the knobs did not get there: {kn}"))
+
+
 def run(h):
     exe = os.path.join(h.B, "ott_test")
     r = subprocess.run(["gcc", "-O1", "-g", *h.FLAGS.split(), "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
@@ -45,3 +59,4 @@ def run(h):
         ok = t.returncode == 0 and not t.stderr
         h.record(tid, "PASS" if ok else "FAIL", t.stdout.strip() if ok else (t.stderr.strip() or t.stdout.strip())[:300])
     panel(h)
+    hum(h)

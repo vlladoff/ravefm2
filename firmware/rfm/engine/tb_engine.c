@@ -2364,6 +2364,7 @@ void tb_engine_render(int32_t *out, unsigned n)
                         memcpy(fx_tmp, fx_cln, len * sizeof *fx_tmp), x = fx_tmp;
                     it0 = PF_T();
                     if (e == TB_FX_DRIVE || e == TB_FX_EXTRA) {
+                        INS[t][1].rest = raw_quiet[t];
                         tb_ins_run(&tr->ins[e == TB_FX_EXTRA], &INS[t][e == TB_FX_EXTRA], x, len);
                         if (tr->ins[e == TB_FX_EXTRA].type == TB_INS_PHASER)
                             pf0[TB_PROF_PHA] += PF_T() - it0;

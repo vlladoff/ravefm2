@@ -36,13 +36,20 @@ __attribute__((noinline)) void tb_ott_run(tb_ins_t *s, unsigned depth, unsigned 
     int32_t d, w, ex, a, rel, lp, lo[SUB];
     uint32_t hz;
     unsigned i, k, m;
+    depth = depth > 127u ? 127u : depth;
+    if (s->rest > 44100u) {                           /* the instrument silent for 1 s: DEPTH down to 0 over 1.5 s more. What
+                                                       * the effects before it round for ever (a flanger's feedback, some
+                                                       * steps) would be brought up into a hum that never ends */
+        uint32_t less = (s->rest - 44100u) >> 9;
+        depth = less < depth ? depth - less : 0u;
+    }
     if (!depth) {
         s->lp = s->ap[0] = s->ap[1] = 0;
         s->ott_lv[0] = s->ott_lv[1] = 0;
         s->ott_g[0] = s->ott_g[1] = s->ott_g[2] = s->ott_g[3] = 0;
         return;
     }
-    depth = depth > 127u ? 127u : depth, time = time > 127u ? 127u : time, xover = xover > 127u ? 127u : xover;
+    time = time > 127u ? 127u : time, xover = xover > 127u ? 127u : xover;
     d = (int32_t)(depth * 100u + 63u) / 127;
     w = weight(d);
     ex = d > 80 ? d - 80 : 0;                         /* the extreme zone: a smoothstep, 1023 at 100 */

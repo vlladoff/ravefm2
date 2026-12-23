@@ -23,6 +23,7 @@ typedef struct {
     uint32_t ph;                  /* their LFO */
     int32_t lo, bd, ap[4], env, hold, lp, fb;
     int16_t ott_lv[2], ott_g[4];  /* OTT: its bands' levels, its gains (log2 Q8); lp its split filter */
+    uint32_t rest;                /* OTT: samples its track's instrument has been silent (tb_engine.c) */
 } tb_ins_t;
 
 extern const char *const TB_INS_NAME[TB_NINS];
