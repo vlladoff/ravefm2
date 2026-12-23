@@ -236,6 +236,11 @@ def t_clock():
         record(tid, "PASS" if len(s) and np.abs(s).max() < 4 else "FAIL", f"the last {tail} s: {s.min():+.2f}..{s.max():+.2f} ms")
     a = go("z1 c12000 W3000 s1 W3000 B8 H7 E0,10 U7 W1000")
     record("CLOCK-KNOB", "PASS" if a[-1, 2] == 1200 else "FAIL", f"the tempo turned while a clock leads: shown {a[-1, 2] / 10}")
+    err, _ = run("rfm_shot", "W2800 z1 B12 W1000 c12000 W12000")   # (PLAY here, then the other machine's clock begins)
+    p = np.array([[float(x) for x in l.split()[1:]] for l in err.splitlines() if l.startswith("PACE ")])
+    w = p[p[:, 0] > p[0, 0] + 4]
+    pace = (w[-1, 1] - w[0, 1]) / (w[-1, 0] - w[0, 0]) / 24 * 60
+    record("CLOCK-JOIN", "PASS" if abs(pace - 120) < 0.3 else "FAIL", f"playing already when the clock comes: {pace:.1f} BPM (120)")
     del os.environ["RFM_CLKLOG"]
     quiet = "W2800 z{} n1,60,110 W300 n1,60,0 W200"   # (nothing plays: only the notes from outside are heard)
     lv = [db(run("rfm_shot", quiet.format(m), wav=True)[1][int(2.8 * FS):]) for m in (0, 1, 2)]

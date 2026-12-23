@@ -399,7 +399,8 @@ static struct {
     uint8_t cnt, far, live, run, arm;    /* arm: 1 Start, 2 Continue: from the next pulse */
 } ck __attribute__((section(".bss.ck")));
 
-static uint32_t ck_place(void) { return ptick * 3u + tick_pos * 6u / (ck.sps ? ck.sps : 1u); }
+static uint32_t step_samples(void);
+static uint32_t ck_place(void) { return ptick * 3u + tick_pos * 6u / step_samples(); }   /* (ck.sps: 0 until the first clock) */
 void tb_engine_clock_in(unsigned st, uint32_t t)
 {
     if (!tb_proj.sync) {

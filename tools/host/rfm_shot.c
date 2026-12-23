@@ -258,6 +258,8 @@ static void ck_feed(void)
         if (ck_go == 1) ck_go = 2, ck_n = 0, ck_true0 = ck_next; else ck_n++;
         ck_next += ck_per;
     }
+    if (lg && ck_go != 2 && ck_per)                   /* (joined, no Start: only the pace can be told) */
+        fprintf(stderr, "PACE %.3f %.3f\n", frames / 44100.0, tb_engine_place());
     if (lg && ck_go == 2 && ck_per) {
         double want = ck_n + (frames - (ck_next - ck_per)) / ck_per;
         fprintf(stderr, "CLK %.3f %.3f %u\n", frames / 44100.0, (tb_engine_place() - want) * ck_per / 44.1, tb_proj.bpm10);
