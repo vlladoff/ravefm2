@@ -14,11 +14,12 @@ Tested on the PC and in the fm1-emu emulator, not yet on a real FM-1. The update
 - A long note's tail was cut dead at about -66 dB: it now fades out by itself (measured down to -92 dB). With
   the master's DRIVE, compressor or distortion on it still ends at -60 dB, as before, but faded.
 - Less rounding noise on quiet sound (under -24 dBFS): the synths, the levels and the output are summed finer than 16 bits.
+- FLANGER and PHASER held a tiny offset for ever after the sound (their return was rounded down): it now dies away.
 
 ### Under the hood
 - HOME's two skeletons packed without loss: 6 KB of the app slot freed, not a pixel changed.
 - No more processor time than v2.1 with six tracks playing; each OTT adds about 3 % (measured in the emulator).
-- 12 new tests: the tails, OTT, the packed pictures.
+- 13 new tests: the tails, OTT, the packed pictures.
 
 ### Projects
 - Load both ways with v2.0 and v2.1; they play without OTT there.
