@@ -2010,9 +2010,63 @@ static void follow(uint32_t tl, uint32_t done)        /* at a 32nd's start: how 
 }
 /* (fork, Dec 2026) the mix's fraction, left and right, in 1/256 of a 16-bit step: what the products above it drop, the
  * output being 24-bit; zeros between two renders. Only while the last block's mix was under -24 dBFS (fine): over it the
- * sound hides what is dropped, and the FM-1's time is needed for the sound itself */
+ * sound hides what is dropped, and the FM-1's time is needed for the sound itself; back over -18 (no flicker between) */
 static uint8_t fine;
 static int32_t mixfl[TB_BLOCK] __attribute__((section(".bss.mixfl"))), mixfr[TB_BLOCK] __attribute__((section(".bss.mixfr")));
+#if TB_LITE || defined(RFM2)
+enum { CEIL = 23197, KNEE = 25500 };
+#else
+enum { CEIL = 29204, KNEE = 31000 };
+#endif
+/* (the three below run while it is quiet only: kept out of tb_engine_render, whose size is the RAM code's - what it takes there the
+ * 909's drums lose; tools/build_ravefm.py's HOT_FNS) */
+__attribute__((noinline)) static void mix_fine(unsigned t, const int32_t *sv, int32_t a1, int32_t a2, unsigned at, unsigned len,
+                                               int32_t *l, int32_t *r)
+{
+    int32_t *fl = mixfl + at, *fr = mixfr + at;
+    unsigned i;
+    l += at, r += at;
+    for (i = 0; i < len; i++) {                       /* (tb_mul15, what it drops kept) */
+        int32_t h = sv[i] >> 15, l1 = (sv[i] & 0x7FFF) * a1, l2 = (sv[i] & 0x7FFF) * a2;
+        l[i] += h * a1 + (l1 >> 15), fl[i] += (l1 & 0x7FFF) >> 7;
+        r[i] += h * a2 + (l2 >> 15), fr[i] += (l2 & 0x7FFF) >> 7;
+    }
+    if (syn_ctx[t].fon) {                             /* (and what its synth dropped) */
+        const int16_t *f0 = syn_ctx[t].fr[0], *f1 = syn_ctx[t].fr[1];
+        for (i = 0; i < len; i++) {
+            int32_t f = f0[i] + f1[i];
+            fl[i] += (f * a1) >> 15, fr[i] += (f * a2) >> 15;
+        }
+    }
+}
+/* the mix by cut (Q15), rounded to zero: it ends at exactly 0 */
+__attribute__((noinline)) static void fade_out(int32_t *l, int32_t *r, unsigned n, int32_t cut)
+{
+    unsigned i;
+    for (i = 0; i < n; i++)
+        l[i] = l[i] * cut / 32768, r[i] = r[i] * cut / 32768, mixfl[i] = mixfr[i] = 0;
+}
+/* the limiter's gain g, on the way to target, and the output: under the knee straight in Q23, the fraction with it */
+__attribute__((noinline)) static int32_t out_fine(int32_t *out, const int32_t *l, const int32_t *r, unsigned n, int32_t g, int32_t target)
+{
+    unsigned i, k;
+    for (i = 0; i < n; i++) {
+        int32_t gq;
+        if (target < g)
+            g -= (g - target + 15) / (int32_t)(i < 16u ? 16u - i : 1u);
+        else
+            g += (32767 - g) >> 12;
+        gq = g == 32767 ? 32768 : g;                  /* (at rest: the sound as it is) */
+        for (k = 0; k < 2u; k++) {
+            int32_t v = k ? r[i] : l[i];
+            if (v < KNEE && v > -KNEE)
+                out[2 * i + k] = tb_mul15(v * 256 + (k ? mixfr[i] : mixfl[i]), gq);
+            else
+                out[2 * i + k] = tb_clamp(tb_knee(tb_mul15(v, g), KNEE), -32767, 32767) * 256;
+        }
+    }
+    return g;
+}
 void tb_engine_render(int32_t *out, unsigned n)
 {
     static int32_t buf[TB_TRACKS][TB_BLOCK];
@@ -2488,23 +2542,13 @@ void tb_engine_render(int32_t *out, unsigned n)
                 } else
 #endif
                 if (!echo) {
-                    if (!fine)
+                    if (fine)
+                        mix_fine(t, sv, a1, a2, done, len, mixl, mixr);
+                    else
                         for (i = 0; i < len; i++) {
                             mixl[done + i] += tb_mul15(sv[i], a1);
                             mixr[done + i] += tb_mul15(sv[i], a2);
                         }
-                    else for (i = 0; i < len; i++) {  /* (tb_mul15, what it drops kept) */
-                        int32_t h = sv[i] >> 15, l1 = (sv[i] & 0x7FFF) * a1, l2 = (sv[i] & 0x7FFF) * a2;
-                        mixl[done + i] += h * a1 + (l1 >> 15), mixfl[done + i] += (l1 & 0x7FFF) >> 7;
-                        mixr[done + i] += h * a2 + (l2 >> 15), mixfr[done + i] += (l2 & 0x7FFF) >> 7;
-                    }
-                    if (fine && syn_ctx[t].fon) {     /* (and what its synth dropped) */
-                        const int16_t *f0 = syn_ctx[t].fr[0], *f1 = syn_ctx[t].fr[1];
-                        for (i = 0; i < len; i++) {
-                            int32_t f = f0[i] + f1[i];
-                            mixfl[done + i] += (f * a1) >> 15, mixfr[done + i] += (f * a2) >> 15;
-                        }
-                    }
                     if (rcho)                         /* (a first-version lead: its chorus send) */
                         for (i = 0; i < len; i++)
                             rcho_in[done + i] += tb_mul15(sv[i], rcho);
@@ -2610,7 +2654,7 @@ void tb_engine_render(int32_t *out, unsigned n)
     pf_r0 = PF_T();
     {
         static int64_t dcs[2][2];
-        static uint32_t quiet;
+        static uint32_t quiet, low;                   /* (low: samples under -60 dB) */
         static int32_t cut = 32768;                   /* Q15: the fade once it is quiet */
         int32_t pk = 0;
         int hot = tb_proj.fx.comp || tb_proj.fx.drive || (tb_proj.fx.dist_type && tb_proj.fx.dist_mix);
@@ -2622,15 +2666,15 @@ void tb_engine_render(int32_t *out, unsigned n)
         }
         /* and no sound at all once what is left is under -60 dB for 50 ms (the tails' last whisper, that the master's
          * compressor, drive and fuzz at their top would otherwise raise into a hiss after the music has stopped);
-         * none of them on (fork, Dec 2026): under the last 16-bit step. Faded, a sixteenth less a block, not cut */
-        quiet = pk < (hot ? 33 : 2) ? quiet + n : 0u;
+         * none of them on (fork, Dec 2026): under the last 16-bit step, or under -60 dB for 30 s (an echo whose rounding
+         * goes round for ever). Faded, a sixteenth less a block, not cut */
+        low = pk < 33 ? low + (low < 1u << 30 ? n : 0u) : 0u;
+        quiet = pk < (hot || low > 30u * 44100u ? 33 : 2) ? quiet + n : 0u;
         if (!quiet)
             cut = 32768;
         else if (quiet > 2205u) {
             cut -= cut >> 4;
-            for (i = 0; i < n; i++)                   /* (rounded to zero: it ends at exactly 0) */
-                mixl[i] = mixl[i] * cut / 32768, mixr[i] = mixr[i] * cut / 32768;
-            memset(mixfl, 0, n * sizeof *mixfl), memset(mixfr, 0, n * sizeof *mixfr);
+            fade_out(mixl, mixr, n, cut);
         }
     }
     if (TB_HAS_MASTER)
@@ -2672,38 +2716,27 @@ void tb_engine_render(int32_t *out, unsigned n)
             if (b > pk)
                 pk = b;
         }
-#if TB_LITE || defined(RFM2)
-        enum { CEIL = 23197, KNEE = 25500 };
-#else
-        enum { CEIL = 29204, KNEE = 31000 };
-#endif
         target = pk > CEIL ? (int32_t)(CEIL * 32767 / pk) : 32767;   /* (CEIL x 32767 < 2^31: 32 bits) */
         if (!pk && !fany && g == 32767) {                      /* (silence, the gain at rest: zeros, the same) */
             memset(out, 0, 2u * n * sizeof *out);
             n = 0;
         }
-        for (i = 0; i < n; i++) {
-            int32_t s, sr, gq;
-            if (target < g)
-                g -= (g - target + 15) / (int32_t)(i < 16u ? 16u - i : 1u);
-            else
-                g += (32767 - g) >> 12;
-            gq = g == 32767 ? 32768 : g;              /* (at rest: the sound as it is) */
-            if (fine && mixl[i] < KNEE && mixl[i] > -KNEE)   /* (straight in Q23, its fraction with it) */
-                out[2 * i] = tb_mul15(mixl[i] * 256 + mixfl[i], gq);
-            else {
+        if (fine)
+            g = out_fine(out, mixl, mixr, n, g, target);
+        else
+            for (i = 0; i < n; i++) {
+                int32_t s, sr;
+                if (target < g)
+                    g -= (g - target + 15) / (int32_t)(i < 16u ? 16u - i : 1u);
+                else
+                    g += (32767 - g) >> 12;
                 s = tb_knee(tb_mul15(mixl[i], g), KNEE);   /* (g <= 32767: as the 64-bit product - tb_dsp.h) */
-                out[2 * i] = tb_clamp(s, -32767, 32767) * 256;  /* Q15 -> Q23 */
-            }
-            if (fine && mixr[i] < KNEE && mixr[i] > -KNEE)
-                out[2 * i + 1] = tb_mul15(mixr[i] * 256 + mixfr[i], gq);
-            else {
                 sr = tb_knee(tb_mul15(mixr[i], g), KNEE);
+                out[2 * i] = tb_clamp(s, -32767, 32767) * 256;  /* Q15 -> Q23 */
                 out[2 * i + 1] = tb_clamp(sr, -32767, 32767) * 256;
             }
-        }
         memset(mixfl, 0, sizeof mixfl), memset(mixfr, 0, sizeof mixfr);
-        fine = pk < 2048;
+        fine = pk < (fine ? 4096 : 2048);
     }
     for (t = 0; t < TB_TRACKS; t++)
         if (active[t])
