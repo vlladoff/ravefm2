@@ -61,6 +61,8 @@ struct { uint32_t magic, failed, pending; } bootguard __attribute__((section(".n
 /* ------------------------------------------------------- MIDI, USB --- */
 static void rfm_sx_put(uint32_t b);       /* every SysEx byte from USB (TIMER5): to RAVE FM (rfm_board.c) */
 #define RFM_SYSEX_BYTE(b) rfm_sx_put(b)
+void tb_engine_clock_in(unsigned status, uint32_t ticks);
+#define RFM_CLOCK_IN(b) tb_engine_clock_in(b, fm1_ticks())
 #include "usb.c"
 #include "midi_uart.c"
 

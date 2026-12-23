@@ -848,7 +848,12 @@ void tb_kick_render(tb_kick_t *k, const uint8_t *p, uint32_t beat, int32_t *out,
         tb_akick_render(&k->a, atelier(p, q), beat, out, n);
         return;
     }
-    k_refresh(k, p, k->note, beat);
+    memcpy(q, p, sizeof q);                           /* (fork) a knob turned while the kick rings: there by 2 a block,
+                                                       * not at once (a step in the drive was heard as a crackle) */
+    if (q[0] == k->key[0])
+        for (i = 2; i < 8u; i++)
+            q[i] = (uint8_t)tb_clamp(q[i], k->key[i] - 2, k->key[i] + 2);
+    k_refresh(k, q, k->note, beat);
     for (i = 0; i < 2u; i++)
         if (k->h[i].live)
             k_run(&k->c, &k->h[i], out, n);

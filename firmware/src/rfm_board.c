@@ -21,13 +21,14 @@ void tb_app_tick(void);
 static volatile uint8_t rfm_in_audio;               /* in the audio interrupt (TIMER5 nests: rfm_main.c) */
 static volatile uint32_t t5_nested_ticks;           /* TIMER4 ticks TIMER5 spent nested in it */
 static volatile uint32_t rfm_gain_target;           /* 0..RFM_GAIN_MAX, from the knob (tb_board_controls) */
-static uint32_t rfm_gain;                           /* the gain now (the interrupt's) */
+static volatile uint32_t rfm_gain;                           /* the gain now (the interrupt's) */
 static volatile uint8_t rfm_audio_on;               /* the engine is ready: render (else silence) */
 static uint32_t rfm_last_half = 2u;
 static volatile struct fm1_audio_stats rfm_stats;
 static uint8_t rfm_over;                            /* blocks in a row that took (nearly) all their time */
 static uint16_t rfm_heavy_hold;                     /* blocks before tb_heavy may step down */
 static volatile uint32_t rfm_skipped;               /* blocks let go silent to keep the FM-1 answering */
+static volatile uint32_t rfm_hush;                  /* (fork) until this ms: faded out, the flash being written */
 static volatile uint32_t rfm_blk_t0;                /* when this block's render began (TIMER4): the second core's deadline */
 
 void fm1_alnk0_irq(void)                            /* via isr_alnk0 (hal/fm1_isr.S) */
@@ -43,6 +44,8 @@ void fm1_alnk0_irq(void)                            /* via isr_alnk0 (hal/fm1_is
     if (p & FM1_AUDIO_HALF) {
         uint32_t half = fm1_audio_free_half(), i, used, g = rfm_gain, gt = rfm_gain_target;
         int32_t *o = &abuf[half * HALF_WORDS];
+        if (rfm_hush && (int32_t)(rfm_hush - fm1_ms) > 0)
+            gt = 0;
         fm1_audio_ack_half();                       /* first: a flip during a late render stays pending */
         if (half == rfm_last_half)
             rfm_stats.overruns++;                   /* the other half was never rendered */
@@ -51,8 +54,12 @@ void fm1_alnk0_irq(void)                            /* via isr_alnk0 (hal/fm1_is
                                                      * go, silent, and its time handed to the main loop - a crackle, but
                                                      * the panel, the screen and the watchdog's kick go on: never the
                                                      * frozen screen that the watchdog restarts 8 s later */
-            for (i = 0; i < HALF_WORDS; i++)
-                o[i] = 0;
+            /* (fork: the last frame let down to zero over the block, the next one faded in: no step in the sound) */
+            const int32_t *q = &abuf[((half ^ 1u) + 1u) * HALF_WORDS - 2u];
+            int32_t l = q[0] / (int32_t)HALF_FRAMES, r = q[1] / (int32_t)HALF_FRAMES;
+            for (i = 0; i < HALF_FRAMES; i++)
+                o[2u * i] = l * (int32_t)(HALF_FRAMES - 1u - i), o[2u * i + 1u] = r * (int32_t)(HALF_FRAMES - 1u - i);
+            rfm_gain = 0;
             rfm_over = 0, rfm_skipped++;
         } else if (rfm_audio_on) {
             tb_engine_render(o, HALF_FRAMES);
@@ -172,6 +179,7 @@ int tb_engine_mc_wait(unsigned pct)
 int tb_engine_mc_busy(void) { return fm1_mc_on ? rfm_mc_check() : 0; }
 #endif
 uint32_t tb_engine_ticks(void) { return fm1_ticks(); }          /* (TIMER4 from either core) */
+uint32_t tb_engine_clock_now(void) { return rfm_blk_t0; }
 uint32_t tb_engine_block_ticks(void) { return HALF_TICKS; }
 unsigned tb_board_audio_load(int reset)             /* the busiest half since the last reset, % of its time */
 {
@@ -439,6 +447,15 @@ int fm1_midi_send(const uint8_t *m, size_t n)       /* 0: queued (or nobody list
 #define RFM_FL_BASE FL_DATA_LO
 #define RFM_FL_SIZE (FL_DATA_HI - FL_DATA_LO)
 static uint8_t rfm_fl_page[256] __attribute__((aligned(4)));
+/* (fork) before the flash is written (the interrupts off, the audio's buffer zeroed: storage_hw.c): the sound faded out
+ * in 4 ms instead of cut, and back 12 ms after the last write */
+static void rfm_fl_hush(void)
+{
+    uint32_t t0 = fm1_ticks();
+    rfm_hush = (fm1_ms + 12u) | 1u;
+    while (rfm_audio_on && rfm_gain && fm1_ticks() - t0 < 10000u * FM1_TICKS_PER_US)
+        ;
+}
 static int rfm_fl_in(uint32_t off, size_t n) { return flash_ok && off <= RFM_FL_SIZE && n <= RFM_FL_SIZE - off; }
 uint32_t fm1_flash_size(void) { return flash_ok ? RFM_FL_SIZE : 0u; }
 const uint8_t *fm1_flash_ptr(uint32_t off) { return flash_ok && off < RFM_FL_SIZE ? (const uint8_t *)FL_XIP(RFM_FL_BASE + off) : 0; }
@@ -454,6 +471,7 @@ int fm1_flash_write(uint32_t off, const void *src, size_t n)
     if (!s || !rfm_fl_in(off, n))
         return FM1_FLASH_INVALID;
     while (n) {
+        rfm_fl_hush();
         uint32_t k = 256u - (off & 0xFFu), i;
         if (k > n)
             k = (uint32_t)n;
@@ -473,5 +491,6 @@ int fm1_flash_erase(uint32_t off)
     if ((off & (FM1_FLASH_SECTOR_BYTES - 1u)) || !rfm_fl_in(off, FM1_FLASH_SECTOR_BYTES))
         return FM1_FLASH_INVALID;
     fm1_wdt_feed();
+    rfm_fl_hush();
     return st_erase(RFM_FL_BASE + off) ? FM1_FLASH_IO : FM1_FLASH_OK;
 }

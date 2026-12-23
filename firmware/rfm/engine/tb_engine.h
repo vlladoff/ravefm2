@@ -326,6 +326,13 @@ void tb_engine_countin(unsigned beats);
 int tb_engine_counting(void);
 /* MIDI clock: pulses (24 a beat) since PLAY */
 uint32_t tb_engine_clock24(void);
+/* (fork) a MIDI clock's byte (F8 FA FB FC) and when it came (24 MHz ticks), never during a render; the board gives the
+ * time the running block's render began, on the same clock */
+void tb_engine_clock_in(unsigned status, uint32_t ticks);
+uint32_t tb_engine_clock_now(void);
+#ifdef RFM_HOST
+double tb_engine_place(void);
+#endif
 /* the SONG: the place playing in its chain, the bars it has played there */
 unsigned tb_engine_song_pos(unsigned *bar);
 /* the locks of pattern pt: the one of track t, step s, knob ref (-1 none); set (a free one taken; -1 full); one or all

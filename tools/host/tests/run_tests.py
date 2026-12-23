@@ -213,6 +213,32 @@ def t_perf():
         json.dump(now, open(base_path, "w"), indent=1)
 
 
+def t_clock():
+    """(fork) another machine's MIDI clock (SYNC: MIDI), its pulses seen up to 2.9 ms late: how far the sequencer is from
+    it. Aimed 4 ms ahead of the pulses as seen (~2.4 ms ahead of the true ones): what a block takes to be heard"""
+    os.environ["RFM_CLKLOG"] = "1"
+
+    def go(script):
+        err, _ = run("rfm_shot", SONG[:SONG.rindex("B12")] + script)
+        return np.array([[float(x) for x in l.split()[1:]] for l in err.splitlines() if l.startswith("CLK ")])
+    for bpm in (60, 90, 120, 133.7, 174.5, 200, 240):
+        a = go(f"z1 c{round(bpm * 100)} W3000 s1 W60000")
+        t, e = a[:, 0] - a[0, 0], a[:, 1]
+        s = e[t > 4]
+        ok = len(s) and abs(s.mean()) < 4 and s.max() - s.min() < 2 and abs(a[-1, 2] / 10 - bpm) < bpm * 0.005
+        record(f"CLOCK-{bpm}", "PASS" if ok else "FAIL", f"off by {s.mean():+.2f} ms, {s.min():+.2f}..{s.max():+.2f}, shown {a[-1, 2] / 10}")
+    for tid, script, tail in (
+            ("CLOCK-TEMPO", "z1 c12000 W3000 s1 W8000 c14000 W10000", 3), ("CLOCK-RESTART", "z1 c12000 W3000 s1 W5000 s3 s1 W6000", 3),
+            ("CLOCK-STARTLATE", "z1 s1 c12000 W9000", 3), ("CLOCK-START2", "z1 c12000 W3000 s1 W3100 s1 W6000", 3)):
+        a = go(script)
+        s = a[a[:, 0] > a[-1, 0] - tail, 1]
+        record(tid, "PASS" if len(s) and np.abs(s).max() < 4 else "FAIL", f"the last {tail} s: {s.min():+.2f}..{s.max():+.2f} ms")
+    del os.environ["RFM_CLKLOG"]
+    quiet = "W2800 z{} n1,60,110 W300 n1,60,0 W200"   # (nothing plays: only the notes from outside are heard)
+    lv = [db(run("rfm_shot", quiet.format(m), wav=True)[1][int(2.8 * FS):]) for m in (0, 1, 2)]
+    record("NOTES-IN", "PASS" if lv[0] > -60 and lv[1] < -90 and lv[2] > -60 else "FAIL", f"SEL {lv[0]:.0f} dB, OFF {lv[1]:.0f} dB, CH1-6 {lv[2]:.0f} dB")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--fuzz", type=int, default=30)
@@ -225,7 +251,7 @@ def main():
     print("building ...")
     build()
     for name, fn in (("BOOT", t_boot_led), ("SCEN", t_scenarios), ("FUZZ", lambda: t_fuzz(o.fuzz, o.seed)),
-                     ("AUDIO", t_audio), ("SCREEN", t_screen)) + ((("PERF", t_perf),) if o.perf else ()):
+                     ("AUDIO", t_audio), ("CLOCK", t_clock), ("SCREEN", t_screen)) + ((("PERF", t_perf),) if o.perf else ()):
         if o.only and not name.startswith(o.only):
             continue
         print(name)

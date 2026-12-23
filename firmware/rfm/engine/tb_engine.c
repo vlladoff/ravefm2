@@ -72,6 +72,7 @@ static volatile uint32_t pf_mask;
 static volatile uint8_t pf_track, pf_piece;
 static uint32_t now;                     /* samples since power on */
 static uint32_t tick_pos, gtick;         /* samples into the current tick, ticks since PLAY */
+static uint32_t ptick;                   /* ticks since PLAY (never reset: the MIDI clock) */
 static uint8_t tstep[TB_TRACKS];         /* each track's step in its loop */
 static int16_t skip_step[TB_TRACKS];
 static uint32_t seed = 0x1234567u;
@@ -118,7 +119,6 @@ static uint8_t drop_on;
 static uint32_t bar_count, drop_end, drop_start;  /* bars since PLAY; where the DROP ends, began */
 static uint32_t hit_at[TB_TRACKS];       /* when each track last struck (now) */
 static uint32_t pf_at;                   /* samples since the effect started */
-static uint32_t ptick;                   /* ticks since PLAY (never reset: the MIDI clock) */
 static uint8_t song_pos;                 /* the SONG: the place playing, the bars it has played */
 static uint32_t song_bar;
 /* the parameter locks sounding: per track, those of the last step it played */
@@ -381,8 +381,82 @@ void tb_engine_skip(unsigned t, unsigned step)
         skip_step[t] = (int16_t)step;
 }
 
+/* ---------------------------------------------------- the clock of another machine --- */
+/* (fork, Dec 2026) SYNC MIDI: a MIDI clock followed by its pulses, not only by its tempo. tb_engine_clock_in takes each
+ * real-time byte as it arrives (TIMER5, never inside a render: rfm_main.c), with its time (24 MHz ticks): a pulse is
+ * filtered by a small tracking loop (its period and its time, the arrival's jitter out of both). The sequencer compares
+ * its place with the clock's at every 32nd and makes the next 32nd a little shorter or longer (follow): it stays on the
+ * other machine's beat for as long as it plays. The tempo the sound reads (the delay's time, the breaks' pitch) moves
+ * only when it is 0.4 % off: moving it at each pulse was heard as crackles (Felucca #345, the same cause). */
+#define CK_HZ 24000000u
+#define CK_LOST (CK_HZ / 2u)             /* no pulse for 0.5 s: its own tempo again, playing on */
+#define CK_LEAD (CK_HZ / 250u)           /* 4 ms: what a block takes to be heard, and a pulse to be seen */
+static struct {
+    uint32_t t, per, first, seen;        /* the last pulse's time (filtered), the period, the first pulse, the last */
+    uint32_t n, sps;                     /* pulses since Start (the last one's place), a sixteenth in samples */
+    int32_t adj;                         /* samples the running 32nd is longer by */
+    uint8_t cnt, far, live, run, arm;    /* arm: 1 Start, 2 Continue: from the next pulse */
+} ck __attribute__((section(".bss.ck")));
+
+static uint32_t ck_place(void) { return ptick * 3u + tick_pos * 6u / (ck.sps ? ck.sps : 1u); }
+void tb_engine_clock_in(unsigned st, uint32_t t)
+{
+    if (!tb_proj.sync) {
+        ck.live = ck.run = ck.arm = ck.cnt = 0;
+        return;
+    }
+    if (st == 0xFAu || st == 0xFBu)
+        ck.arm = (uint8_t)(st - 0xF9u);
+    else if (st == 0xFCu)
+        ck.arm = ck.run = 0, play_req = 2;
+    if (st != 0xF8u)
+        return;
+    if (!ck.cnt || t - ck.seen > CK_LOST || ck.far > 8u)
+        ck.cnt = 1, ck.far = 0, ck.live = 0, ck.first = ck.t = t;
+    else {
+        if (ck.cnt < 25u) {                           /* the first beat: the mean so far */
+            ck.per = (t - ck.first) / ck.cnt++;
+            ck.t = t;
+        } else {
+            int32_t e = (int32_t)(t - ck.t - ck.per), m = (int32_t)(ck.per / 4u);
+            ck.far = e > m || e < -m ? (uint8_t)(ck.far + 1u) : 0u;
+            e = tb_clamp(e, -m, m);
+            ck.t += ck.per + (uint32_t)(e / 8);
+            ck.per += (uint32_t)(e / 128);
+        }
+        if (ck.cnt > 6u) {
+            uint32_t p = ck.per < CK_HZ / 120u ? CK_HZ / 120u : ck.per > CK_HZ / 12u ? CK_HZ / 12u : ck.per;
+            uint32_t s = (p * 441u + 20000u) / 40000u, d = s > ck.sps ? s - ck.sps : ck.sps - s;
+            if (!ck.live || d > s / 256u)
+                ck.sps = s, tb_proj.bpm10 = (uint16_t)((CK_HZ * 5u / 2u + p / 2u) / p * 10u);   /* (shown whole) */
+            ck.live = 1;
+        }
+    }
+    ck.seen = t;
+    ck.n++;
+    if (ck.arm) {
+        int top = ck.arm == 1u || !(ptick | tick_pos);
+        ck.n = top ? 0u : ck_place();
+        play_req = (uint8_t)(top ? 3 : 4);
+        ck.arm = 0, ck.run = 1;
+    } else if (!play_req && playing != ck.run)        /* (PLAY pressed here: on from the nearest pulse; or stopped here) */
+        ck.run = playing, ck.n = ck_place();
+}
+static void follow(uint32_t tl, uint32_t done)        /* at a 32nd's start: how much longer it should be */
+{
+    int32_t e, lim = (int32_t)(tl / 8u);
+    ck.adj = 0;
+    if (!ck.live || !ck.run)
+        return;
+    e = (int32_t)(ptick * 3u - ck.n) * (int32_t)(ck.sps / 6u);   /* our place less the clock's, in samples */
+    e -= (int32_t)(tb_engine_clock_now() + CK_LEAD - ck.t) / 80 * 147 / 1000 + (int32_t)done;   /* (44100 / 24 M) */
+    ck.adj = tb_clamp(e / 2, -lim, lim);
+}
+
 static uint32_t step_samples(void)       /* a sixteenth: 60 / bpm / 4 s */
 {
+    if (ck.live)
+        return ck.sps;
     uint32_t bpm10 = tb_proj.bpm10 < 300 ? 300 : tb_proj.bpm10 > 3000 ? 3000 : tb_proj.bpm10;
     return (uint32_t)(TB_FS * 150u / bpm10);
 }
@@ -1778,6 +1852,9 @@ static void extras(int32_t *l, int32_t *r, unsigned n, uint32_t sps)
     }
 }
 
+#ifdef RFM_HOST
+double tb_engine_place(void) { double tl = step_samples() / 2 + (double)ck.adj; return ptick * 3.0 + tick_pos * 3.0 / tl; }   /* (the tests) */
+#endif
 uint32_t tb_engine_clock24(void)
 {
     uint32_t tl = step_samples() / 2u;
@@ -1973,7 +2050,14 @@ void tb_engine_render(int32_t *out, unsigned n)
         else if (b1 != b0)
             click_at = now, click_bar = b1 % 4u == 0;
     }
+    if (play_req == 3)                                /* a MIDI Start: from the top, playing or not */
+        playing = 0, play_req = 1;
+    if (play_req == 4)                                /* a MIDI Continue: from where it stopped */
+        playing = 1;
+    if (ck.live && tb_engine_clock_now() - ck.seen > CK_LOST && (int32_t)(tb_engine_clock_now() - ck.seen) > 0)
+        ck.live = ck.run = ck.cnt = 0;
     if (play_req == 1 && !playing) {
+        ck.adj = 0;
         playing = 1, tick_pos = 0, gtick = 0, ptick = 0, bar_count = (uint32_t)-1, drop_on = 0, riser_on = 0;
         song_pos = 0, song_bar = (uint32_t)-1;
         if (TB_HAS_SONG && tb_proj.song_on && tb_proj.song_pat[0] < TB_PATTERNS)
@@ -2069,7 +2153,7 @@ void tb_engine_render(int32_t *out, unsigned n)
     }
     while (done < n) {
         unsigned len = n - done;
-        uint32_t tick_len = (gtick & 1u) ? sps - tick0 : tick0;
+        uint32_t tick_len = ((gtick & 1u) ? sps - tick0 : tick0) + (uint32_t)ck.adj;
         fire_due();
         for (t = 0; t < TB_TRACKS; t++)               /* the arpeggiators' beats */
             if (arp_on(t) && (A[t].n || A[t].on || A[t].nchord_on)) {
@@ -2445,7 +2529,13 @@ void tb_engine_render(int32_t *out, unsigned n)
             tick_pos += len;
             if (tick_pos >= tick_len) {
                 tick_pos = 0;
+                for (t = 0; t < TB_TRACKS; t++)       /* (the arpeggiators' beats moved with the grid) */
+                    if ((int32_t)A[t].pos > ck.adj)
+                        A[t].pos -= (uint32_t)ck.adj;
+                if ((int32_t)RP.pos > ck.adj)
+                    RP.pos -= (uint32_t)ck.adj;
                 gtick++, ptick++;
+                follow(tick_len, done);
                 do_tick();
             }
         }

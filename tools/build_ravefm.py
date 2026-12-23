@@ -52,10 +52,14 @@ HOT_FNS = ("tb_engine_render", "render_tracks",
            "dc_block", "lfo_run", "tb_fx_dist", "dx_run_fx", "dx_run", "tb_acid_render")
 RAM_SPARE = 2048 + 128                  # RAMTEXT kept free (the check wants 2 KiB; v24: 128 over it)
 FAST = ("lcd_", "fm1_screen_", "rfm_scr_", "gfx_", "ui_px", "ui_blit")   # main-loop code kept -Os (the screen's loops)
+# (fork) in reach of an interrupt, but not the sound's running code: built for size too (USB's control requests, a crash's
+# screen, the MIDI clock's byte; what the sequencer does once a 32nd or once a note: some hundred bytes, what keeps the full samples in the slot)
+COLD = ("usb_", "ep0_", "ota_", "fm1_fault", "hexs", "draw_text", "str_cpy", "tb_engine_clock_in", "midi_in_event", "sysex_", "hang_watch",
+        "do_tick", "drop_tick", "play_step", "gen_track", "k_setup", "kick_setup", "tb_syn_begin", "instrument", "note")
 TOOLS_WIN = {"clang": "clang.exe", "ld": "pi32v2-ld.exe", "objcopy": "llvm-objcopy.exe", "objdump": "llvm-objdump.exe",
              "link": "llvm-link.exe"}
 TOOLS_LNX = {"clang": "pi32v2/bin/clang", "ld": "pi32v2/bin/ld", "objcopy": "common/bin/objcopy",
-             "objdump": "common/bin/objdump", "link": "pi32v2/bin/llvm-link"}
+             "objdump": "common/bin/objdump", "link": "common/bin/llvm-link"}
 BIN = {}
 
 
@@ -106,7 +110,7 @@ def mark_size(ir, isr):
     def put(m):
         nonlocal n
         name = m.group(2)
-        if name in isr or name.startswith(FAST) or "minsize" in m.group(0) or "optnone" in m.group(0):
+        if (name in isr and not name.startswith(COLD)) or name.startswith(FAST) or "minsize" in m.group(0) or "optnone" in m.group(0):
             return m.group(0)
         n += 1
         return m.group(1) + " minsize" + m.group(3)

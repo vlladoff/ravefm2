@@ -12,6 +12,25 @@ An early hardcore groovebox firmware for the M-VAVE FM-1.
 - Live FX on the keys (hold FX): riser (six sounds to mix), drops, rolls, filters, kill bass, snare bar, mutes, tape stop
 - Projects saved with a name, colour themes, key lights, an animated character on every page
 
+## This fork
+
+[MorrisKraken/ravefm2](https://github.com/MorrisKraken/ravefm2) v2.0 plus, tested on the PC and in the
+[fm1-emu](https://github.com/joakimeriksson/fm1-emu) emulator, **not yet on a real FM-1**:
+
+- **MIDI clock.** SYNC: MIDI never took the tempo in v2.0 (it waited for 24 pulses and kept 8). Now the sequencer follows
+  the pulses themselves: in the emulator every kick within 0.6 ms of the beat for 30 s, at 120, 133 and 174 BPM. Start while
+  playing restarts, Stop then Start no longer ends stopped, Continue goes on from where it stopped.
+- **NOTES IN** (GLO > CLOCK > KNOB 3): SEL (as before), OFF (clock only), CH1-6 (a channel a track). A note's end goes to
+  the track that began it.
+- **Newer screens** (FM-1s with the 0xB36014 flash): M-VAVE's own panel registers, from JIANT V10.9.56 / h1.
+- **Clicks.** A knob turned while a kick rings moves smoothly; saving fades the sound instead of cutting it; an overloaded
+  block fades; no pop at power-on (from JIANT V10.8.19).
+- **Speed.** The kick's drawing (EDIT > DIST) is worked out a little at a time, not whole at each detent; the screen's bus
+  runs at 20 MHz (it was 12).
+
+Build on Linux / macOS (Docker): `tools/get_toolchain.sh`, then `JIELI_TOOLCHAIN=~/.jieli/toolchain python3 tools/build_ravefm.py`
+in an x86-64 Linux. v2.0 built this way is byte for byte the released package.
+
 ## Manual
 
 Everything RAVE FM 2 does, with screenshots: **[docs/MANUAL.md](docs/MANUAL.md)** (also as a PDF:
