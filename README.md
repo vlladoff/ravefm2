@@ -32,7 +32,7 @@ projects and a way back (M-VAVE's V15).
 | **Colours on the newer FM-1s** (flash 0xB36014) | the panel at its defaults: reported washed out | M-VAVE's own panel settings |
 | **EDIT > DIST lagging** (six tracks playing) | the knob's value redrawn every 80 ms | every 32 ms |
 | **Clicks** | saving cuts the sound; a kick's knobs move in steps | saving fades it; the knobs glide |
-| **A long note's tail** | cut dead at about -66 dB | fades out by itself, with less rounding noise |
+| **A long note's tail** | cut dead at about -66 dB | fades out by itself, with less rounding noise (the master's DRIVE and distortion off) |
 
 **Added:** OTT, a two-band upward and downward compressor, on every track (FX > EXTRA).
 
