@@ -448,16 +448,18 @@ static void env8(tb_env_t *e, const tb_envk_t *k, const int32_t *k8)
 
 /* (21 Nov 2026) a block in two: what the voices share worked out once (tb_syn_begin: the LFOs moved, the shedding,
  * the coefficients, into c), then the voices, any of them (tb_syn_voices, vmask: which): the two cores can each take
- * some of one synth's voices - each voice's state its own, what they share only read; tb_syn_render both */
+ * some of one synth's voices - each voice's state its own, what they share only read */
 int tb_syn_begin(tb_syn_t *s, const uint8_t *p, unsigned n, int32_t lfo_pitch, int32_t lfo_cut, tb_syn_ctx_t *c)
 {
     if (s->rmode != (IS_RAVE(p) ? 1u : 0u)) {          /* (another kind of sound: what played is let go, cleared) */
         rave_mode(s, p);
         s->nheld = 0;
     }
-    c->p = p, c->n = n, c->lfo_pitch = lfo_pitch, c->lfo_cut = lfo_cut, c->rave = s->rmode;
+    c->p = p, c->n = n, c->lfo_pitch = lfo_pitch, c->lfo_cut = lfo_cut, c->rave = s->rmode, c->fon = 0;
     if (s->rmode)                                      /* (the RAVE's voices: one block, by one core) */
         return 0;
+    c->fon = 1;
+    memset(c->fr, 0, sizeof c->fr);
     unsigned wave = p[TBS_WAVE] < TBS_NWAVE ? p[TBS_WAVE] : 0u, i, j, o0;
     int poly = p[TBS_MODE] == TBS_POLY;
     unsigned mt = p[TBS_MTYPE] < TBS_NMTYPE ? p[TBS_MTYPE] : 0u;
@@ -566,7 +568,7 @@ int tb_syn_begin(tb_syn_t *s, const uint8_t *p, unsigned n, int32_t lfo_pitch, i
     (void)i, (void)j, (void)o0;
     return 1;
 }
-void tb_syn_voices(tb_syn_t *s, const tb_syn_ctx_t *c, int32_t *out, unsigned vmask)
+void tb_syn_voices(tb_syn_t *s, tb_syn_ctx_t *c, int32_t *out, unsigned vmask)
 {
     const uint8_t *p = c->p;
     unsigned n = c->n, i, j, o0;
@@ -933,19 +935,19 @@ void tb_syn_voices(tb_syn_t *s, const tb_syn_ctx_t *c, int32_t *out, unsigned vm
             {
                 int32_t vg = (v->vel * vgain) >> 15;
                 int32_t *o = out + o0;
-                for (i = 0; i < m; i++)
-                    o[i] += tb_mul15(tb_mul15(xb[i], ab[i] >> 15), vg);
+                int16_t *f = c->fr[(vmask >> 8) & 1u] + o0;
+                for (i = 0; i < m; i++) {              /* (Q23, the envelope and the level in one product, Q30: under
+                                                        *  2^15 x 22000; |xb| under 2.3 x 2^15 (the two high-passes):
+                                                        *  each part in 32 bits) */
+                    int32_t e = (ab[i] >> 15) * vg, y;
+                    y = (xb[i] * (e >> 15) + ((xb[i] * ((e & 0x7FFF) >> 2)) >> 13)) >> 7;
+                    o[i] += y >> 8, f[i] = (int16_t)(f[i] + (y & 255));
+                }
             }
         }
         if (!v->amp.stage)
             v->live = 0;
     }
-}
-void tb_syn_render(tb_syn_t *s, const uint8_t *p, int32_t *out, unsigned n, int32_t lfo_pitch, int32_t lfo_cut)
-{
-    tb_syn_ctx_t c;
-    tb_syn_begin(s, p, n, lfo_pitch, lfo_cut, &c);
-    tb_syn_voices(s, &c, out, 0xFu);
 }
 unsigned tb_syn_live(const tb_syn_t *s)
 {

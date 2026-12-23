@@ -103,20 +103,23 @@ void tb_syn_init(tb_syn_t *s);
 void tb_syn_on(tb_syn_t *s, const uint8_t *p, unsigned note, unsigned vel, const int8_t *iv, unsigned n);
 void tb_syn_off(tb_syn_t *s, const uint8_t *p, unsigned note);
 void tb_syn_all_off(tb_syn_t *s);
-/* n (<= 128) samples, Q15, added; the LFO's pitch (semitones Q16) and cutoff (octaves Q16) */
-void tb_syn_render(tb_syn_t *s, const uint8_t *p, int32_t *out, unsigned n, int32_t lfo_pitch, int32_t lfo_cut);
-/* (21 Nov 2026) the same in two (the two cores sharing a synth's voices): tb_syn_begin once a block (0: the RAVE's
+/* n (<= 128) samples, Q15, added; the LFO's pitch (semitones Q16) and cutoff (octaves Q16)
+ * (21 Nov 2026) in two (the two cores sharing a synth's voices): tb_syn_begin once a block (0: the RAVE's
  * voices, by one tb_syn_voices with bit 0), then tb_syn_voices for the voices in vmask, on either core, each voice by
- * one; a sound with NOISE shares its noise's generator: its voices all by one (c.noise); tb_syn_live: the live ones */
+ * one; a sound with NOISE shares its noise's generator: its voices all by one (c.noise); tb_syn_live: the live ones.
+ * (fork, Dec 2026) What the output's 16 bits drop goes to fr, in 1/256 of a step: fr[0] by this core, fr[1] by the
+ * second one (bit 8 of vmask), never the same memory; fon: fr holds this block's (not the RAVE's: 16-bit) */
 typedef struct {
     const uint8_t *p;
     unsigned n, wave, nosc, ftype, dtype, gate, rave;
     uint32_t gate_len, pw, hw1, hw2;
     int32_t kg, noise, res_k, drive, sub, vgain, vib, dist, hpk, foldg, m_oct, m_semi, m_spread, lfo_pitch, lfo_cut;
     int32_t k8a[3], k8f[3];      /* (the envelopes' 8-sample coefficients) */
+    int16_t fr[2][128];
+    uint8_t fon;
 } tb_syn_ctx_t;
 int tb_syn_begin(tb_syn_t *s, const uint8_t *p, unsigned n, int32_t lfo_pitch, int32_t lfo_cut, tb_syn_ctx_t *c);
-void tb_syn_voices(tb_syn_t *s, const tb_syn_ctx_t *c, int32_t *out, unsigned vmask);
+void tb_syn_voices(tb_syn_t *s, tb_syn_ctx_t *c, int32_t *out, unsigned vmask);
 unsigned tb_syn_live(const tb_syn_t *s);
 /* the level of the loudest voice's amp envelope (Q30) and its stage, for the ENV screen */
 int32_t tb_syn_env(const tb_syn_t *s, int filter, unsigned *stage);
