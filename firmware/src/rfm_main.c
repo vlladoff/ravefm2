@@ -135,7 +135,7 @@ static uint32_t pw_crumb __attribute__((section(".noinit.zbt")));
 
 static void rfm_main(void)
 {
-    uint32_t f, id, way_t0 = 0;
+    uint32_t f, id, way_t0 = 0, unmuted = 0;
     f = irq_save();
     id = FL_FAR(fl_jedec_ram)();                    /* the 1 MB part: Puya's, or the late 2026 units' */
     irq_restore(f);
@@ -198,6 +198,8 @@ static void rfm_main(void)
     for (;;) {
         fm1_wdt_feed();
         rfm_beat++;
+        if (!unmuted && fm1_ms > 100u)
+            fm1_audio_unmute(), unmuted = 1;        /* (hal/fm1_audio.h) */
         usb_retry(fm1_ms);
         if (fm1_ms > 30000u && bootguard.pending) { /* a crash or hang in the first 30 s counts */
             bootguard.pending = 0;

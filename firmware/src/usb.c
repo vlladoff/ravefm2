@@ -266,6 +266,12 @@ static volatile uint8_t midi_in_overflow;               /* audio ISR discards a 
 static int midi_enqueue(uint32_t pkt, uint32_t source)
 {
     uint32_t at = mi_w % MQ;
+#ifdef RFM_CLOCK_IN
+    if ((pkt & 15u) == 0xFu) {                            /* (RAVE FM 2: the clock, start, stop: at once, never queued) */
+        RFM_CLOCK_IN(pkt >> 8 & 0xFFu);
+        return 1;
+    }
+#endif
     if (midi_in_overflow)
         return 0;
     if (mi_w - mi_r >= MQ) {

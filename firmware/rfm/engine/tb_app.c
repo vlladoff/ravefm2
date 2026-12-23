@@ -39,7 +39,7 @@ enum { R_VOL = 32, R_FILT, R_REV, R_DLY, R_DUCK, R_LEN, R_SPEED, R_PAN, R_ARP, R
        R_INSA, R_INSA1, R_INSA2, R_INSA3, R_INSB, R_INSB1, R_INSB2, R_INSB3, R_TRANSPO, R_GTRANSPO,
        R_BPM, R_SWING, R_PAT, R_PAL, R_TOOL, R_TP1, R_TP2, R_DBARS, R_DROLL, R_DFILT, R_DCRASH, R_MAMT, R_MFILLS,
        R_MTARGET, R_MON, R_TEQL, R_TEQM, R_TEQH, R_DTYPE, R_DGAIN, R_DTONE, R_DMIX, R_RBARS, R_RFILT, R_RGAP,
-       R_RIMP, R_RTYPE, R_REND, R_RLVL, R_METRO, R_MVOL, R_SYNC, R_MIDIOUT, R_SLOT, R_PNPOS, R_PNCHR, R_SPOS, R_SPAT, R_SBARS, R_SMODE, R_MSEL, R_MPOS, R_MFINE, R_MNUM, R_USMP, R_RQUANT, R_RGRID, R_TCHO, R_SCUR, R_SVAL,
+       R_RIMP, R_RTYPE, R_REND, R_RLVL, R_METRO, R_MVOL, R_SYNC, R_MIDIOUT, R_NOTEIN, R_SLOT, R_PNPOS, R_PNCHR, R_SPOS, R_SPAT, R_SBARS, R_SMODE, R_MSEL, R_MPOS, R_MFINE, R_MNUM, R_USMP, R_RQUANT, R_RGRID, R_TCHO, R_SCUR, R_SVAL,
        R_CHORATE, R_CHODEP, R_STK, R_STK_END = R_STK + 3 * TB_NSTK - 1, R_STKM, R_STKM_END = R_STKM + TB_NSTK - 1,
        R_RSEL, R_RPOS, R_RPAR, R_RSEND, R_NSEL, R_NPITCH, R_NLEN, R_NVEL, R_NCHANCE, R_NREP, R_NACC, R_NSLIDE, R_SPAGE, R_SPIECE, R_SRES, R_NDINFO, R_DSEL, R_DLEN, R_DROL, R_DFIL, R_DKCK, R_DEND,
        R_FXV, R_FXV_END = R_FXV + TB_NFXV - 1, R_LIGHT, R_D9, R_D9_END = R_D9 + D9_N - 1, R_NREFS,
@@ -352,7 +352,7 @@ static const char *const MTARGET[4] = {"ALL", "KICK", "909", "BREAK"};
 static const char *const METRON[9] = {"OFF", "ON 1", "ON 2", "ON 3", "ON 4", "REC 1", "REC 2", "REC 3", "REC 4"};
 static const char *const COUNTN[5] = {"OFF", "1 BEAT", "2 BEATS", "1 BAR", "2 BARS"};
 static const uint8_t COUNT_BEATS[5] = {0, 1, 2, 4, 8};
-static const char *const SYNCN[2] = {"INT", "MIDI"};
+static const char *const SYNCN[2] = {"INT", "MIDI"}, *const NOTEIN[3] = {"SEL", "OFF", "CH1-6"};
 static const char *const SMODE[2] = {"LOOP", "CHAIN"};
 enum { GLO_MIX1, GLO_MIX2, GLO_GLOBAL, GLO_SONG, GLO_DROP, GLO_DROP2, GLO_MUT, GLO_RISER, GLO_CLOCK, GLO_REC, GLO_MASTER };
 /* the RISER: SOUND picks one of its sounds (the last: the music under it), LEVEL how loud it plays (0: off): any of
@@ -395,7 +395,8 @@ static const pg_t GLO_PG[] = {
                {"LENGTH", R_RBARS, 0, 3, F_ENUM, DBARS}, {"END", R_REND, 0, 3, F_ENUM, RENDN}}},
 #endif
 #if TB_HAS_MIDI
-    {"CLOCK", {{"SYNC", R_SYNC, 0, 1, F_ENUM, SYNCN}, {"MIDI OUT", R_MIDIOUT, 0, 1, F_ENUM, ONOFF}, K_NONE, K_NONE}},
+    {"CLOCK", {{"SYNC", R_SYNC, 0, 1, F_ENUM, SYNCN}, {"MIDI OUT", R_MIDIOUT, 0, 1, F_ENUM, ONOFF},
+               {"NOTES IN", R_NOTEIN, 0, 2, F_ENUM, NOTEIN}, K_NONE}},
 #endif
 #if GLO_HAS_REC
     {"REC", {
@@ -1104,6 +1105,7 @@ static int get(unsigned ref)
     case R_MVOL: return tb_proj.metro_vol <= 4u ? tb_proj.metro_vol : 0;
     case R_SYNC: return tb_proj.sync;
     case R_MIDIOUT: return tb_proj.midi_out;
+    case R_NOTEIN: return tb_proj.notes_in;
     case R_SLOT: return slot_sel;
     case R_PNPOS: return pn_pos;
     case R_PNCHR: return (int)pn_idx(tb_proj.pname[pn_pos & 7u]);
@@ -1293,6 +1295,7 @@ static void set(unsigned ref, int v)
     case R_MVOL: tb_proj.metro_vol = b; break;
     case R_SYNC: tb_proj.sync = b; break;
     case R_MIDIOUT: tb_proj.midi_out = b; break;
+    case R_NOTEIN: tb_proj.notes_in = b; break;
     case R_SLOT: slot_sel = b, sys_ask = 0; break;
     case R_PNPOS: pn_pos = b & 7u; break;
     case R_PNCHR: {                                   /* (a letter set; the spaces at the end: none, 0) */
@@ -2966,8 +2969,7 @@ static void tap(void)
 
 /* --------------------------------------------------------------------- MIDI --- */
 /* in (the routing task: counted and queued, nothing more): the clock, start and stop, notes for the track */
-static volatile uint32_t m_clocks;
-static volatile uint8_t m_start, m_stop, mq_w, mq_r;
+static volatile uint8_t mq_w, mq_r;
 static volatile uint8_t mq[32][3];
 #ifdef TB_PORT
 #define fm1_app_midi_received tb_app_midi_received
@@ -2977,12 +2979,6 @@ void fm1_app_midi_received(unsigned source, const uint8_t *m, size_t n)
     (void)source;
     if (!TB_HAS_MIDI || !n)
         return;
-    switch (m[0]) {
-    case 0xF8: m_clocks++; return;
-    case 0xFA: case 0xFB: m_start = 1; return;
-    case 0xFC: m_stop = 1; return;
-    default: break;
-    }
     if (n >= 3u && ((m[0] & 0xF0u) == 0x90u || (m[0] & 0xF0u) == 0x80u)) {
         uint8_t w = (uint8_t)((mq_w + 1u) & 31u);
         if (w == mq_r)
@@ -2993,48 +2989,33 @@ void fm1_app_midi_received(unsigned source, const uint8_t *m, size_t n)
 }
 static void midi_tick(void)
 {
-    static uint32_t sent, seen, stamp_n[8], stamp_ms[8];
-    static uint8_t was_playing, ns;
+    static uint32_t sent;
+    static uint8_t was_playing, on[128] __attribute__((section(".bss.mon")));   /* on: each note's track + 1 */
     if (!TB_HAS_MIDI)
         return;
-    uint32_t now = fm1_millis();
-    while (mq_r != mq_w) {                            /* notes from outside: on the selected track */
-        unsigned note = mq[mq_r][1], vel = mq[mq_r][2];
+    while (mq_r != mq_w) {                            /* notes from outside: as NOTES IN says (the selected track; none;
+                                                       * channels 1..6 on tracks 1..6) */
+        unsigned note = mq[mq_r][1] & 127u, vel = mq[mq_r][2], in = tb_proj.notes_in, t = sel, k = note;
+        if (in == 2u)                                 /* (its channel says its track, its end's too) */
+            t = mq[mq_r][0] & 15u;
+        else if (!vel && on[k])                       /* (its end: to the track that began it, whatever is selected now) */
+            t = on[k] - 1u;
+        else if (in == 1u)
+            t = TB_TRACKS;
         mq_r = (uint8_t)((mq_r + 1u) & 31u);
-        if (is_drum(sel)) {                           /* (General MIDI's drums onto the 909's pieces) */
+        if (t >= TB_TRACKS)
+            continue;
+        on[k] = (uint8_t)(vel && in != 2u ? t + 1u : 0u);
+        if (is_drum(t)) {                             /* (General MIDI's drums onto the 909's pieces) */
             static const int8_t GM[16] = {TB909_BD, TB909_RS, TB909_SD, TB909_CP, TB909_SD, TB909_LT, TB909_CH, TB909_LT,
                                           TB909_CH, TB909_MT, TB909_OH, TB909_MT, TB909_HT, TB909_CR, TB909_HT, TB909_RD};
             if (note < 35u || note > 51u)
                 continue;
             note = (unsigned)GM[note >= 36u ? note - 36u : 0u];
         }
-        tb_engine_note(sel, note, vel);
+        tb_engine_note(t, note, vel);
     }
-    if (tb_proj.sync) {                               /* SYNC MIDI: the tempo of the clock coming in, its start / stop */
-        uint32_t c = m_clocks;
-        if (m_start)
-            m_start = 0, tb_engine_play(1);
-        if (m_stop)
-            m_stop = 0, tb_engine_play(0);
-        if (c != seen) {
-            seen = c;
-            if (ns == 8u) {
-                memmove(stamp_n, stamp_n + 1, 7 * sizeof *stamp_n), memmove(stamp_ms, stamp_ms + 1, 7 * sizeof *stamp_ms);
-                ns = 7;
-            }
-            stamp_n[ns] = c, stamp_ms[ns] = now, ns++;
-            if (ns >= 2u && stamp_n[ns - 1u] - stamp_n[0] >= 24u && now - stamp_ms[0] < 4000u) {
-                uint32_t dn = stamp_n[ns - 1u] - stamp_n[0], dms = stamp_ms[ns - 1u] - stamp_ms[0];
-                unsigned bpm10 = dms ? (unsigned)(25000ull * dn / dms) : 0u;     /* 60000 x 10 / 24 */
-                if (bpm10 >= 300u && bpm10 <= 3000u && (bpm10 > tb_proj.bpm10 + 4u || bpm10 + 4u < tb_proj.bpm10))
-                    tb_proj.bpm10 = (uint16_t)bpm10;
-            }
-        }
-        if (ns && now - stamp_ms[ns - 1u] > 1000u)
-            ns = 0;
-    } else
-        m_start = m_stop = 0;
-    if (tb_proj.midi_out && !tb_proj.sync) {          /* MIDI OUT: start, stop and 24 clocks a beat */
+    if (tb_proj.midi_out && !tb_proj.sync) {        /* MIDI OUT: start, stop and 24 clocks a beat */
         uint8_t msg = 0;
         unsigned k = 0;
         if (tb_engine_playing() && !was_playing)
@@ -3751,59 +3732,72 @@ static void build_seq_view(void)
     }
 }
 
-/* the kick designer: the kick played once off-line (as it is now), its sound and its pitch over the beat */
+/* the kick designer: the kick played off-line (as it is now), its sound and its pitch over the beat. (fork) A few blocks
+ * a frame, within 3 ms: it was the whole beat at once, at each detent of a knob - up to 0.6 s of kick worked out in the
+ * main loop, the panel and the screen waiting (the lag while DIST turns). A knob turned meanwhile: this one is finished,
+ * then the kick as it is by then */
 static void kick_designer(void)
 {
-    static tb_kick_t kd;
-    static uint8_t key[TB_KICK_NPARAM + 1];
-    static uint32_t key_beat;
+    static struct {
+        tb_kick_t k;
+        uint32_t beat, n, done, last_up;
+        int32_t prev, lp1, lp2;
+        uint16_t hz[50];
+        uint8_t p[32], busy, ok;
+    } kd __attribute__((section(".bss.kd")));
     const tb_track_t *t = &tb_proj.trk[sel];
-    uint32_t beat = (uint32_t)(TB_FS * 600u / (tb_proj.bpm10 ? tb_proj.bpm10 : 1800u)), n = beat > 26460u ? 26460u : beat, i, done = 0;
-    int32_t blk[TB_BLOCK], prev = 0, lp1 = 0, lp2 = 0;
-    unsigned col = 0, k;
-    uint32_t last_up = 0;
-    uint16_t hz[50];
+    uint32_t beat = (uint32_t)(TB_FS * 600u / (tb_proj.bpm10 ? tb_proj.bpm10 : 1800u)), n = beat > 26460u ? 26460u : beat, i, t0;
     uint32_t age = tb_engine_age(sel);
+    unsigned k;
     view.kick_play = (uint16_t)(age < n ? age * 200u / n : 0xFFFFu);
     view.kick_ms = (uint16_t)(n * 1000u / TB_FS);
-    if (!memcmp(key, t->p, TB_KICK_NPARAM) && key_beat == beat && key[TB_KICK_NPARAM] == 1)
-        return;                                       /* (unchanged: drawn already) */
-    memcpy(key, t->p, TB_KICK_NPARAM), key[TB_KICK_NPARAM] = 1, key_beat = beat;
-    memset(view.kick_wave, 0, sizeof view.kick_wave), memset(hz, 0, sizeof hz);
-    tb_kick_init(&kd);
-    tb_kick_hit(&kd, t->p, 0, beat, 12345u);
-    while (done < n) {
-        unsigned m = n - done < TB_BLOCK ? n - done : TB_BLOCK;
+    if (!kd.busy) {
+        if (kd.ok && !memcmp(kd.p, t->p, TB_KICK_NPARAM) && kd.beat == beat)
+            return;                                   /* (unchanged: drawn already) */
+        memcpy(kd.p, t->p, sizeof kd.p), kd.beat = beat, kd.n = n, kd.busy = 1;
+        kd.done = kd.last_up = 0, kd.prev = kd.lp1 = kd.lp2 = 0;
+        memset(kd.hz, 0, sizeof kd.hz);
+        tb_kick_init(&kd.k);
+        tb_kick_hit(&kd.k, kd.p, 0, beat, 12345u);
+    }
+    n = kd.n, t0 = tb_engine_ticks();
+    do {
+        int32_t blk[TB_BLOCK];
+        unsigned m = n - kd.done < TB_BLOCK ? n - kd.done : TB_BLOCK;
         memset(blk, 0, sizeof blk);
-        tb_kick_render(&kd, t->p, beat, blk, m);
-        for (i = 0; i < m; i++, done++) {
+        tb_kick_render(&kd.k, kd.p, kd.beat, blk, m);
+        for (i = 0; i < m; i++, kd.done++) {
             int32_t x = blk[i], a = x < 0 ? -x : x;
             uint8_t v = (uint8_t)(a >= 32767 ? 255 : a * 255 / 32767);
-            col = done * 200u / n;
+            unsigned col = (unsigned)(kd.done * 200u / n);
+            if (!kd.done || col != (kd.done - 1u) * 200u / n)
+                view.kick_wave[col] = 0;              /* (the last drawing's, until this one comes to it) */
             if (v > view.kick_wave[col])
                 view.kick_wave[col] = v;
-            lp1 += ((x - lp1) * 1100) >> 15;          /* (the fundamental: the drive's harmonics filtered off) */
-            lp2 += ((lp1 - lp2) * 1100) >> 15;
-            x = lp2, a = x < 0 ? -x : x;
-            if (prev < 0 && x >= 0) {                   /* a cycle starts: its length is the pitch there */
-                if (last_up && done - last_up > 20u) {
-                    uint32_t f = TB_FS / (done - last_up), s0 = last_up * 50u / n, s1 = done * 50u / n;
+            kd.lp1 += ((x - kd.lp1) * 1100) >> 15;    /* (the fundamental: the drive's harmonics filtered off) */
+            kd.lp2 += ((kd.lp1 - kd.lp2) * 1100) >> 15;
+            x = kd.lp2, a = x < 0 ? -x : x;
+            if (kd.prev < 0 && x >= 0) {              /* a cycle starts: its length is the pitch there */
+                if (kd.last_up && kd.done - kd.last_up > 20u) {
+                    uint32_t f = TB_FS / (kd.done - kd.last_up), s0 = kd.last_up * 50u / n, s1 = kd.done * 50u / n;
                     for (k = s0; k <= s1 && k < 50u; k++)
-                        hz[k] = (uint16_t)f;
+                        kd.hz[k] = (uint16_t)f;
                 }
-                last_up = done;
+                kd.last_up = kd.done;
             }
             if (a > 60)
-                prev = x;
+                kd.prev = x;
         }
-    }
-    for (k = 1; k < 50u; k++)                          /* (gaps: the last pitch heard) */
-        if (!hz[k])
-            hz[k] = hz[k - 1];
-    for (k = 0; k < 50u; k++) {                        /* (a little smoothing) */
-        unsigned a0 = hz[k ? k - 1u : 0u], a1 = hz[k], a2 = hz[k < 49u ? k + 1u : 49u];
-        view.kick_hz[k] = (uint16_t)((a0 + 2u * a1 + a2) / 4u);
-    }
+        if (kd.done >= n) {
+            uint16_t *hz = kd.hz;
+            kd.busy = 0, kd.ok = 1;
+            for (k = 1; k < 50u; k++)                 /* (gaps: the last pitch heard) */
+                if (!hz[k])
+                    hz[k] = hz[k - 1];
+            for (k = 0; k < 50u; k++)                 /* (a little smoothing) */
+                view.kick_hz[k] = (uint16_t)((hz[k ? k - 1u : 0u] + 2u * hz[k] + hz[k < 49u ? k + 1u : 49u]) / 4u);
+        }
+    } while (kd.busy && tb_engine_ticks() - t0 < 72000u);
 }
 
 static void build_menu_view(void)
@@ -4163,11 +4157,13 @@ void tb_app_init(void)
         tb_engine_default_project();                  /* (powered on: a clean project; the saved ones in the MENU) */
         tb_proj.palette = GFX_PAL_DEFAULT;            /* (the yellow, the first time) */
 #if !TB_LITE
-        {                                             /* (the colour and the light the last saved project had: kept) */
+        {                                             /* (the colour and the light the last saved project had: kept;
+                                                       * fork: the clock it followed and NOTES IN too) */
             unsigned last;
             if (tb_store_load_last(&last)) {
-                uint8_t pal = tb_proj.palette, pad = tb_proj.pad;
+                uint8_t pal = tb_proj.palette, pad = tb_proj.pad, sy = tb_proj.sync, ni = tb_proj.notes_in;
                 tb_engine_default_project();
+                tb_proj.sync = sy, tb_proj.notes_in = ni;
                 tb_proj.palette = pal < GFX_NPAL ? pal : GFX_PAL_DEFAULT, tb_proj.pad = (uint8_t)(pad & 3u);
             }
         }
@@ -4222,7 +4218,7 @@ void tb_app_tick(void)
     midi_tick();
     remote_tick(now);
     {   /* (the screen gives way to the sound: 30 frames a second, fewer when the audio's interrupt is busy) */
-        unsigned ld = tb_board_audio_load(0), gap = ld >= 80u ? 66u : ld >= 65u ? 50u : 33u;
+        unsigned ld = tb_board_audio_load(0), gap = now - idle_at < 400u ? 33u : ld >= 80u ? 66u : ld >= 65u ? 50u : 33u;   /* (fork: a knob turning: at once) */
         if (now - last_draw < gap) {
             tb_app_stage = 0;
             return;

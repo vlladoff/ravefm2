@@ -213,6 +213,46 @@ def t_perf():
         json.dump(now, open(base_path, "w"), indent=1)
 
 
+def t_clock():
+    """(fork) another machine's MIDI clock (SYNC: MIDI), its pulses seen up to 2.9 ms late: how far the sequencer is from
+    it. Aimed 4 ms ahead of the pulses as seen (~2.4 ms ahead of the true ones): what a block takes to be heard"""
+    os.environ["RFM_CLKLOG"] = "1"
+
+    def go(script):
+        err, _ = run("rfm_shot", SONG[:SONG.rindex("B12")] + script)
+        return np.array([[float(x) for x in l.split()[1:]] for l in err.splitlines() if l.startswith("CLK ")])
+    for bpm in (60, 90, 120, 133.7, 174.5, 200, 240):
+        a = go(f"z1 c{round(bpm * 100)} W3000 s1 W60000")
+        t, e = a[:, 0] - a[0, 0], a[:, 1]
+        s = e[t > 4]
+        ok = len(s) and abs(s.mean()) < 4 and s.max() - s.min() < 2 and abs(a[-1, 2] / 10 - bpm) < bpm * 0.005
+        record(f"CLOCK-{bpm}", "PASS" if ok else "FAIL", f"off by {s.mean():+.2f} ms, {s.min():+.2f}..{s.max():+.2f}, shown {a[-1, 2] / 10}")
+    for tid, script, tail in (
+            ("CLOCK-TEMPO", "z1 c12000 W3000 s1 W8000 c14000 W10000", 3), ("CLOCK-RESTART", "z1 c12000 W3000 s1 W5000 s3 s1 W6000", 3),
+            ("CLOCK-STARTLATE", "z1 s1 c12000 W9000", 3), ("CLOCK-START2", "z1 c12000 W3000 s1 W3100 s1 W6000", 3),
+            ("CLOCK-TAPESTOP", "z1 c12000 W3000 s1 W6000 Y65536 W2000 Y0 W6000", 3)):   # (the live TAPE STOP held 2 s)
+        a = go(script)
+        s = a[a[:, 0] > a[-1, 0] - tail, 1]
+        record(tid, "PASS" if len(s) and np.abs(s).max() < 4 else "FAIL", f"the last {tail} s: {s.min():+.2f}..{s.max():+.2f} ms")
+    a = go("z1 c12000 W3000 s1 W3000 B8 H7 E0,10 U7 W1000")
+    record("CLOCK-KNOB", "PASS" if a[-1, 2] == 1200 else "FAIL", f"the tempo turned while a clock leads: shown {a[-1, 2] / 10}")
+    err, _ = run("rfm_shot", "W2800 z1 B12 W1000 c12000 W12000")   # (PLAY here, then the other machine's clock begins)
+    p = np.array([[float(x) for x in l.split()[1:]] for l in err.splitlines() if l.startswith("PACE ")])
+    w = p[p[:, 0] > p[0, 0] + 4]
+    pace = (w[-1, 1] - w[0, 1]) / (w[-1, 0] - w[0, 0]) / 24 * 60
+    record("CLOCK-JOIN", "PASS" if abs(pace - 120) < 0.3 else "FAIL", f"playing already when the clock comes: {pace:.1f} BPM (120)")
+    del os.environ["RFM_CLKLOG"]
+    quiet = "W2800 z{} n1,60,110 W300 n1,60,0 W200"   # (nothing plays: only the notes from outside are heard)
+    lv = [db(run("rfm_shot", quiet.format(m), wav=True)[1][int(2.8 * FS):]) for m in (0, 1, 2)]
+    record("NOTES-IN", "PASS" if lv[0] > -60 and lv[1] < -90 and lv[2] > -60 else "FAIL", f"SEL {lv[0]:.0f} dB, OFF {lv[1]:.0f} dB, CH1-6 {lv[2]:.0f} dB")
+    two = "W2800 z2 n5,60,110 n6,60,110 W400 n5,60,0 n6,60,0 W4000"
+    v = db(run("rfm_shot", two, wav=True)[1][-FS:])
+    record("NOTES-TWO", "PASS" if v < -90 else "FAIL", f"one note on two channels, both let go: {v:.0f} dB 3 s later")
+    sel = "W2800 E1,4 z0 n1,60,110 W200 E1,1 n1,60,0 W4000"   # (another track chosen while it is held)
+    v = db(run("rfm_shot", sel, wav=True)[1][-FS:])
+    record("NOTES-SEL", "PASS" if v < -90 else "FAIL", f"a note held while the track changes, let go: {v:.0f} dB 3 s later")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--fuzz", type=int, default=30)
@@ -225,7 +265,7 @@ def main():
     print("building ...")
     build()
     for name, fn in (("BOOT", t_boot_led), ("SCEN", t_scenarios), ("FUZZ", lambda: t_fuzz(o.fuzz, o.seed)),
-                     ("AUDIO", t_audio), ("SCREEN", t_screen)) + ((("PERF", t_perf),) if o.perf else ()):
+                     ("AUDIO", t_audio), ("CLOCK", t_clock), ("SCREEN", t_screen)) + ((("PERF", t_perf),) if o.perf else ()):
         if o.only and not name.startswith(o.only):
             continue
         print(name)

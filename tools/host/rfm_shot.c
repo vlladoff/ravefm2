@@ -132,6 +132,7 @@ static int mc_env = -1;
 static volatile uint32_t mc_ticks;
 static int prof_env(void) { static int e = -1; if (e < 0) e = getenv("RFM_PROF") != 0; return e; }
 uint32_t tb_engine_ticks(void) { return prof_env() ? (uint32_t)(uint64_t)(now_us() * 24.0) : 0u; }
+uint32_t tb_engine_clock_now(void) { return (uint32_t)(unsigned long long)(frames * 24000000.0 / 44100); }
 uint32_t tb_engine_block_ticks(void) { int d = prof_env() ? atoi(getenv("RFM_PROF")) : 0; return d > 0 ? 2902u * 24u / (unsigned)d : 0u; }   /* (RFM_PROF=d: a block d times shorter - the PC is faster) */
 uint32_t tb_engine_c1_ticks(void) { return mc_ticks; }
 static void mc_timed(void (*fn)(uint32_t), uint32_t arg) { uint32_t t = tb_engine_ticks(); fn(arg); mc_ticks += tb_engine_ticks() - t; }
@@ -242,6 +243,28 @@ static void run(unsigned ms)
 static void au_end(void) { if (au_on) { au_stop = 1; pthread_join(au_th, 0); } }
 #else
 static void au_end(void) {}
+/* (fork) another machine's MIDI clock: c<BPM x 100> (0: none), s1 Start, s2 Continue, s3 Stop, n<ch>,<note>,<vel>; a pulse
+ * is seen at the end of the block it came in, up to 2.9 ms late, as TIMER5 waits for a render on the FM-1. RFM_CLKLOG=1:
+ * each block, how far the sequencer is from that machine's true place (ms) */
+static double ck_next, ck_per, ck_true0; static unsigned long ck_n; static int ck_st, ck_go;
+static void ck_feed(void)
+{
+    extern uint32_t tb_engine_clock24(void);
+    static int lg = -1;
+    if (lg < 0) lg = getenv("RFM_CLKLOG") != 0;
+    if (ck_st) { tb_engine_clock_in(ck_st == 1 ? 0xFA : ck_st == 2 ? 0xFB : 0xFC, (uint32_t)(frames * 24000000.0 / 44100)); if (ck_st == 1) ck_go = 1; if (ck_st == 3) ck_go = 0; ck_st = 0; }
+    while (ck_per && ck_next <= frames) {
+        tb_engine_clock_in(0xF8, (uint32_t)((unsigned long long)(frames * 24000000.0 / 44100)));
+        if (ck_go == 1) ck_go = 2, ck_n = 0, ck_true0 = ck_next; else ck_n++;
+        ck_next += ck_per;
+    }
+    if (lg && ck_go != 2 && ck_per)                   /* (joined, no Start: only the pace can be told) */
+        fprintf(stderr, "PACE %.3f %.3f\n", frames / 44100.0, tb_engine_place());
+    if (lg && ck_go == 2 && ck_per) {
+        double want = ck_n + (frames - (ck_next - ck_per)) / ck_per;
+        fprintf(stderr, "CLK %.3f %.3f %u\n", frames / 44100.0, (tb_engine_place() - want) * ck_per / 44.1, tb_proj.bpm10);
+    }
+}
 static void run(unsigned ms)
 {
     unsigned n = ms * 441u / 1280u + 1u, i;
@@ -253,7 +276,9 @@ static void run(unsigned ms)
             wav = fopen(w, "wb");
     }
     while (n--) {
-        double t0 = now_us(), t1;
+        double t0, t1;
+        ck_feed();
+        t0 = now_us();
         tb_engine_render(pcm, 128);
         t1 = now_us() - t0, au_sum += t1, au_n++;
         if (t1 > au_max) au_max = t1;
@@ -345,6 +370,10 @@ int main(int argc, char **argv)
         case 'R': keys &= ~(1u << v); run(40); break;
         case 'E': { int e = v, d = atoi(strchr(a, ',') + 1); if (e >= 0 && e < (int)(sizeof enc / sizeof enc[0])) enc[e] = (int16_t)(enc[e] + d); run(40); break; }   /* (a session's encoder past the 7: none) */
         case 'W': run((unsigned)v); break;
+        case 'c': if (v) { double p = 44100.0 * 60 / (v / 100.0) / 24; if (!ck_per) ck_next = frames; ck_per = p; } else ck_per = 0; break;
+        case 's': ck_st = v; run(3); break;
+        case 'n': { int no = 0, ve = 0; uint8_t m[3]; sscanf(a + 1, "%d,%d,%d", &v, &no, &ve); m[0] = (uint8_t)(0x90 | (v - 1)), m[1] = (uint8_t)no, m[2] = (uint8_t)ve; fm1_app_midi_received(2, m, 3); run(20); break; }
+        case 'z': tb_proj.sync = 1, tb_proj.notes_in = (uint8_t)v; break;   /* (SYNC MIDI, NOTES IN v) */
         case 'p': {                                     /* (p: every preset, for the manual) */
             extern const tb_kick_preset_t TB_KICK_PRESETS[]; extern const unsigned TB_KICK_NPRESETS;
             extern const tb_syn_sound_t TBS_SOUND[]; extern const unsigned TBS_NSOUND;

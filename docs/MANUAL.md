@@ -664,7 +664,7 @@ Tap **GLO**; GLO again or SELECT for the next page. 11 pages:
 | **DROP +** | DROP (which kind) | KICK: OUT / IN | END: CRASH, CUT+CRASH, CUT, NONE | – |
 | **MUTATIONS** | AMOUNT | FILLS: every 4, 8, 16 BARS | TRACKS: ALL, KICK, 909, BREAK | ACTIVE: OFF / ON |
 | **RISER** | SOUND: CLASSIC, NOISE, WIND, SIREN, SAW UP, SNARE ROLL, MUSIC | LEVEL (that sound; MUSIC: FILTER on / off) | LENGTH: 1, 2, 4, 8 BARS | END: PLAIN, BREATH, IMPACT, BOTH |
-| **CLOCK** | SYNC: INT / MIDI | MIDI OUT: OFF / ON | – | – |
+| **CLOCK** | SYNC: INT / MIDI | MIDI OUT: OFF / ON | NOTES IN: SEL / OFF / CH1-6 | – |
 | **REC** | GRID | SNAP | METRO | COUNT-IN |
 | **MASTER** | LOW | MID | HIGH | DRIVE (the whole mix) |
 
@@ -797,11 +797,14 @@ The PROJECTS page also shows the CPU load and any audio dropouts at the bottom.
 
 ## 21. MIDI and sync
 
-Over the USB-C cable:
+Over the USB-C cable, and in on the 3.5 mm MIDI jack (TRS, type A):
 
-- **Notes in**: MIDI notes coming in play the **selected track**. On a 909 track, General MIDI drum notes (35-51)
+- **Notes in**: GLO > CLOCK > **NOTES IN**. **SEL**: MIDI notes coming in play the **selected track**. **OFF**: notes are
+  ignored, the clock and start / stop still followed (a sequencer that sends its own notes too). **CH1-6**: channels 1 to 6
+  play tracks 1 to 6, the other channels nothing. On a 909 track, General MIDI drum notes (35-51)
   play the matching pieces.
-- **Clock in**: GLO > CLOCK > **SYNC: MIDI** – the tempo, start and stop follow the incoming MIDI clock.
+- **Clock in**: GLO > CLOCK > **SYNC: MIDI** – the tempo, start, stop and continue follow the incoming MIDI clock, step by
+  step: no drift. Without a clock for half a second, the last tempo goes on.
 - **Clock out**: GLO > CLOCK > **MIDI OUT: ON** (with SYNC: INT) – RAVE FM 2 sends start, stop and 24 clocks a beat.
 
 ---
