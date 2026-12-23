@@ -229,7 +229,8 @@ def t_clock():
         record(f"CLOCK-{bpm}", "PASS" if ok else "FAIL", f"off by {s.mean():+.2f} ms, {s.min():+.2f}..{s.max():+.2f}, shown {a[-1, 2] / 10}")
     for tid, script, tail in (
             ("CLOCK-TEMPO", "z1 c12000 W3000 s1 W8000 c14000 W10000", 3), ("CLOCK-RESTART", "z1 c12000 W3000 s1 W5000 s3 s1 W6000", 3),
-            ("CLOCK-STARTLATE", "z1 s1 c12000 W9000", 3), ("CLOCK-START2", "z1 c12000 W3000 s1 W3100 s1 W6000", 3)):
+            ("CLOCK-STARTLATE", "z1 s1 c12000 W9000", 3), ("CLOCK-START2", "z1 c12000 W3000 s1 W3100 s1 W6000", 3),
+            ("CLOCK-TAPESTOP", "z1 c12000 W3000 s1 W6000 Y65536 W2000 Y0 W6000", 3)):   # (the live TAPE STOP held 2 s)
         a = go(script)
         s = a[a[:, 0] > a[-1, 0] - tail, 1]
         record(tid, "PASS" if len(s) and np.abs(s).max() < 4 else "FAIL", f"the last {tail} s: {s.min():+.2f}..{s.max():+.2f} ms")

@@ -442,17 +442,6 @@ void tb_engine_clock_in(unsigned st, uint32_t t)
     } else if (!play_req && playing != ck.run)        /* (PLAY pressed here: on from the nearest pulse; or stopped here) */
         ck.run = playing, ck.n = ck_place();
 }
-static void follow(uint32_t tl, uint32_t done)        /* at a 32nd's start: how much longer it should be */
-{
-    int32_t e, lim = (int32_t)(tl / 8u);
-    ck.adj = 0;
-    if (!ck.live || !ck.run)
-        return;
-    e = (int32_t)(ptick * 3u - ck.n) * (int32_t)(ck.sps / 6u);   /* our place less the clock's, in samples */
-    e -= (int32_t)(tb_engine_clock_now() + CK_LEAD - ck.t) / 80 * 147 / 1000 + (int32_t)done;   /* (44100 / 24 M) */
-    ck.adj = tb_clamp(e / 2, -lim, lim);
-}
-
 static uint32_t step_samples(void)       /* a sixteenth: 60 / bpm / 4 s */
 {
     if (ck.live)
@@ -1990,6 +1979,23 @@ static void tape_render(int32_t *out, unsigned n)
     tape_sp = sp1;
     if (sp1 == 65536u && !pf(TB_PF_STOP))
         tape_pos = 0;                                 /* (back as recorded: the next block straight on) */
+}
+static void follow(uint32_t tl, uint32_t done)        /* at a 32nd's start: how much longer it should be */
+{
+    int32_t e, lim = (int32_t)(tl / 8u);
+    ck.adj = 0;
+    if (!ck.live || !ck.run || tape_sp < 65536u || pf(TB_PF_STOP))
+        return;                                       /* (a TAPE STOP: let it slow down, caught up after) */
+    for (;; gtick += 8u, ptick += 8u) {               /* (whole beats behind, after a TAPE STOP: skipped, from a beat to a
+                                                       *  beat and never past a bar's start, where the bar's own work is) */
+        e = (int32_t)(ptick * 3u - ck.n) * (int32_t)(ck.sps / 6u);   /* our place less the clock's, in samples */
+        e -= (int32_t)(tb_engine_clock_now() + CK_LEAD - ck.t) / 80 * 147 / 1000 + (int32_t)done;   /* (44100 / 24 M) */
+        if (e > -(int32_t)(ck.sps * 4u) || gtick % 8u || !(gtick % 32u))
+            break;
+    }
+    if (e < -(int32_t)ck.sps)
+        lim *= 2;                                     /* (more than a sixteenth: quicker) */
+    ck.adj = tb_clamp(e / 2, -lim, lim);
 }
 void tb_engine_render(int32_t *out, unsigned n)
 {
