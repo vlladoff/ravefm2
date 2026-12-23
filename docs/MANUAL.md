@@ -69,7 +69,8 @@ Out of the box the six tracks are: **1 KICK · 2 BREAK · 3 909 · 4 BASS · 5 L
 3. The FM-1 restarts on the RAVE FM logo, then the HOME screen.
 
 **Going back** to M-VAVE's official V15 (or any other firmware) works the same way: install the other `.fwsc`.
-RAVE FM 2's package identity is `FM-1_180`.
+RAVE FM 2's package identity is `FM-1_180`, this fork's too: which version is on the FM-1, **hold HOME** and look at the
+line under the projects (`V2.2.0-B1  CPU ...`, it takes turns with other figures).
 
 > Your projects are kept in the FM-1's flash. Installing another firmware may erase them - keep that in mind before
 > switching.
@@ -620,13 +621,17 @@ order. On every page **KNOB 1 is how much (0 = off) or which type**.
 | **FLANGER** | AMOUNT | SPEED | DEPTH | RETURN (feedback) |
 | **PHASER** | AMOUNT | SPEED | DEPTH | RETURN |
 | **TREMOLO** | AMOUNT | SPEED | SHAPE | – |
-| **EXTRA** | TYPE: OFF, RING, AUTO-WAH, COMP | RING: FREQ · WAH: DIR · COMP: AMOUNT | RING: SPEED · WAH: RESO · COMP: SPEED | MIX (COMP: GAIN) |
+| **EXTRA** | TYPE: OFF, RING, AUTO-WAH, COMP, OTT | RING: FREQ · WAH: DIR · COMP: AMOUNT · OTT: DEPTH | RING: SPEED · WAH: RESO · COMP: SPEED · OTT: TIME | MIX (COMP: GAIN · OTT: X-OVER) |
 | **EQ** | LOW | MID | HIGH | – |
 | **REVERB** | AMOUNT (this track) | TYPE: ROOM, HALL, PLATE, CAVE, GATED (all tracks) | SIZE (all) | DAMP (all) |
 | **DELAY** | AMOUNT (this track) | BEAT: 1/16, 1/8, 1/8., 1/4, 1/8T, 1/4T, 1/4. (all) | REPEATS (all) | TYPE: PING, STEREO, MONO, TAPE, DUB (all) |
 | **ROUTE** | EFFECT (which one moves) | PLACE (1-5 in the chain) | PATH: IN LINE / SPLIT | REV+DLY: AFTER / SPLIT |
 
 - **REVERB and DELAY are shared**: AMOUNT is this track's send; the rest is the same for every track.
+- **OTT** (EXTRA): quiet parts come up, loud parts go down, in the lows and the highs apart, then both are driven: dense and
+  aggressive, made for basses, leads and drums. **DEPTH**: how much (0: the sound untouched; 30-60 % musical, over 80 %
+  brutal). **TIME**: how fast it lets go; short pumps. **X-OVER**: where the lows end. It makes a track louder: turn its
+  VOLUME down. One EXTRA effect a track: OTT or COMP, not both. In v2.0 a project with OTT plays without it.
 - **ROUTE**: changes the order of DRIVE, FLANGER, PHASER, TREMOLO, EXTRA. **SPLIT** puts an effect beside the chain (on
   the clean sound, mixed back at the end). REV+DLY **SPLIT** sends the clean sound to the reverb and delay. The chorus
   and the EQ always stay last.

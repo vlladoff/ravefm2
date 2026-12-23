@@ -32,6 +32,9 @@ projects and a way back (M-VAVE's V15).
 | **Colours on the newer FM-1s** (flash 0xB36014) | the panel at its defaults: reported washed out | M-VAVE's own panel settings |
 | **EDIT > DIST lagging** (six tracks playing) | the knob's value redrawn every 80 ms | every 32 ms |
 | **Clicks** | saving cuts the sound; a kick's knobs move in steps | saving fades it; the knobs glide |
+| **A long note's tail** | cut dead at about -66 dB | fades out by itself, with less rounding noise (the master's DRIVE and distortion off) |
+
+**Added:** OTT, a two-band upward and downward compressor, on every track (FX > EXTRA).
 
 SYNC and NOTES IN are kept at power-on from the last project saved.
 
@@ -41,6 +44,8 @@ Taken from other projects (all open, GPL-3.0 or compatible):
 
 - **The panel's settings**: [JIANT](https://github.com/juanjiant-bit/JIANT) V10.9.56 (`firmware/src/lcd.c`). The values were
   measured by Jake Handy for [h1](https://github.com/jakehandy/h1).
+- **OTT**: the law of JIANT V10.8.73's (branch `feature/v10.9.30-drumx`, `firmware/src/fx.c`), by Juan Ignacio Antonucci,
+  after JIANT BYTE's; written again here for this engine (`firmware/rfm/engine/tb_ott.c`).
 - **No pop at power-on, no click at a restart**: JIANT V10.8.19 (`firmware/hal/fm1_audio.h`).
 
 Ideas from other projects, the code written here:
@@ -49,6 +54,8 @@ Ideas from other projects, the code written here:
   [Felucca #345](https://github.com/hugelton/Felucca/issues/345), fixed there in 1.8.5.
 - **A clock-only input**: [SLOOP](https://github.com/isod89/sloop-fm1)'s IN = CLOCK. A channel a track:
   [issue #5](https://github.com/MorrisKraken/ravefm2/issues/5) by Climas-music, who also described the sync trouble.
+- **Cleaner tails**: [SLOOP 2.8.4](https://github.com/isod89/sloop-fm1/releases/tag/v2.8.4) rounds its mix finer; here the
+  tail was cut besides.
 - **A faster bus to the screen**: JIANT's EAR runs ~20 MHz (as here), h1 and
   [fm1-base](https://github.com/charlesvestal/fm1-base) more.
 
@@ -59,10 +66,12 @@ Made here:
 - NOTES IN; a note's end goes to the track that began it;
 - the kick's drawing worked out a little at a time (v2.0 plays the whole kick again, unheard, at each detent of a knob);
 - the kick's knobs gliding, the fade around a save, an overloaded block faded instead of cut;
-- the build on JieLi's Linux toolchain, and tests of the clock and of the notes' way in.
+- HOME's pictures packed without loss, to make room;
+- the build on JieLi's Linux toolchain, and tests of the clock, the notes' way in, the tails and OTT.
 
-Looked at and not taken: USB audio from [Snivo-Online/ravefm2](https://github.com/Snivo-Online/ravefm2) (no room beside the
-full samples). Planned: [samples from a USB stick](https://github.com/vlladoff/ravefm2/issues/1).
+Planned, in this order: [the sound over USB-C](https://github.com/vlladoff/ravefm2/issues/4) (as
+[Snivo-Online/ravefm2](https://github.com/Snivo-Online/ravefm2) has it), [samples from a USB
+stick](https://github.com/vlladoff/ravefm2/issues/1), [a break generator](https://github.com/vlladoff/ravefm2/issues/3).
 
 ## Manual
 

@@ -6,13 +6,13 @@
 
 const char *const TB_INS_NAME[TB_NINS] = {"OFF", "OVERDRIVE", "DIST", "FUZZ", "LO-FI", "FOLD", "CHORUS", "FLANGER",
                                           "PHASER", "TREMOLO", "RING MOD", "FILTER LP", "FILTER HP", "FILTER BP",
-                                          "AUTO-WAH", "COMPRESS."};
+                                          "AUTO-WAH", "COMPRESS.", "OTT"};
 const char *const TB_INS_KNOB[TB_NINS][3] = {
     {0, 0, 0}, {"GAIN", "TONE", "MIX"}, {"GAIN", "TONE", "MIX"}, {"GAIN", "TONE", "MIX"}, {"BITS", "RATE", "MIX"},
     {"FOLD", "SYMM", "MIX"}, {"SPEED", "AMOUNT", "MIX"}, {"SPEED", "AMOUNT", "RETURN"},
     {"SPEED", "AMOUNT", "RETURN"}, {"SPEED", "AMOUNT", "SHAPE"}, {"FREQ", "SPEED", "MIX"},
     {"CUTOFF", "RESO", "DRIVE"}, {"CUTOFF", "RESO", "DRIVE"}, {"CUTOFF", "RESO", "DRIVE"}, {"DIR", "RESO", "MIX"},
-    {"AMOUNT", "SPEED", "GAIN"}};
+    {"AMOUNT", "SPEED", "GAIN"}, {"DEPTH", "TIME", "X-OVER"}};
 
 void tb_ins_init(tb_ins_t *s) { memset(s, 0, sizeof *s); }
 
@@ -28,6 +28,13 @@ static int32_t pole(unsigned p)
     uint32_t hz = (uint32_t)((40ull * tb_exp2((int32_t)((int64_t)p * 65536 * 864 / 12700))) >> 16);
     int32_t c = (int32_t)(hz * 467u / 100u);           /* ~ 2 pi fc / fs, Q15 */
     return c > 32000 ? 32000 : c;
+}
+/* tb_mul15, a negative product a step nearer to 0: what goes round in the PHASER always dies away (rounded down, up to
+ * 47 steps stayed for ever) */
+static inline int32_t mul_in(int32_t x, int32_t g)
+{
+    int32_t p = tb_mul15(x, g);
+    return p - (p >> 31);
 }
 /* the state-variable filter, run twice a sample; f from 40 Hz .. 16 kHz */
 static int32_t svf_f(unsigned p)
@@ -110,9 +117,10 @@ void tb_ins_run(const tb_ins_set_t *c, tb_ins_t *s, int32_t *x, unsigned n)
         int32_t fb = t == TB_INS_FLANGER ? (int32_t)p3 * 230 : 0, m = t == TB_INS_CHORUS ? mix : 16384;
         for (i = 0; i < n; i++) {
             uint32_t d = base + (uint32_t)(((int64_t)(tb_sin(s->ph) + 32768) * dep) >> 16);
-            int32_t y = tap(s, d);
+            int32_t y = tap(s, d);                    /* (fork, Dec 2026: the return rounded to zero, here and in the
+                                                       * PHASER: rounded down it held an offset for ever) */
             s->ph += inc;
-            s->buf[s->w & (TB_INS_BUF - 1u)] = (int16_t)tb_clamp(x[i] + ((y * fb) >> 15), -32768, 32767);
+            s->buf[s->w & (TB_INS_BUF - 1u)] = (int16_t)tb_clamp(x[i] + y * fb / 32768, -32768, 32767);
             s->w++;
             x[i] += ((y - x[i]) * m) >> 15;
         }
@@ -138,10 +146,10 @@ void tb_ins_run(const tb_ins_set_t *c, tb_ins_t *s, int32_t *x, unsigned n)
             }
             a += da;
             s->ph += inc;
-            v = x[i] + ((s->fb * fb) >> 15);
+            v = x[i] + s->fb * fb / 32768;
             for (k = 0; k < 4; k++) {
-                int32_t y = tb_mul15(v, a) + s->ap[k];      /* (32-bit, the same: tb_dsp.h) */
-                s->ap[k] = tb_clamp(v - tb_mul15(y, a), -(1 << 18), 1 << 18);
+                int32_t y = mul_in(v, a) + s->ap[k];
+                s->ap[k] = tb_clamp(v - mul_in(y, a), -(1 << 18), 1 << 18);
                 v = y;
             }
             {                                        /* (the return bent softly, never clipped: no crackle when it rings) */
@@ -232,6 +240,9 @@ void tb_ins_run(const tb_ins_set_t *c, tb_ins_t *s, int32_t *x, unsigned n)
         }
         break;
     }
+    case TB_INS_OTT:
+        tb_ott_run(s, p1, p2, p3, x, n);
+        break;
     default:
         break;
     }
