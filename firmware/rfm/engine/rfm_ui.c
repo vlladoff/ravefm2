@@ -538,6 +538,7 @@ static void instrument_lines(const tb_view_t *v, int32_t y0, int32_t h)
  * palette's colours (RFM_ART_INK: a warm and a cool one per palette), brightened by the sound */
 #include "rfm_art.h"
 #include "rfm_skel.h"
+#include "rfm_lz4.h"
 static uint16_t add565(uint16_t a, uint16_t b)          /* a + b, each channel held at its top */
 {
     uint32_t r = (a >> 11) + (b >> 11), g = ((a >> 5) & 63u) + ((b >> 5) & 63u), bl = (a & 31u) + (b & 31u);
@@ -852,6 +853,21 @@ static void dn_go(unsigned d, uint32_t now, uint32_t dur, uint32_t gap)
     dn_step[d] = now ? now : 1u;
     dn_dur[d] = dur ? dur : gap;
 }
+/* each dancer's frame unpacked (rfm_lz4.h), kept until another one is due (the main loop only: HOME's drawing) */
+#ifndef RFM_HOST
+__attribute__((section(".bss.skel")))                    /* (RAM, not the pool: no room there for the two) */
+#endif
+static uint8_t skel_px[2][RFM_SKEL_MAX];
+static uint8_t skel_have[2], skel_ok[2];                 /* the frame tried + 1 (0: none), whether it unpacked */
+static const uint8_t *skel_frame(unsigned d, unsigned f) /* 0: damaged */
+{
+    if (skel_have[d] != f + 1u) {
+        unsigned at = RFM_SKEL_OFF[d][f];
+        skel_ok[d] = rfm_lz4(RFM_SKEL_LZ[d] + at, RFM_SKEL_OFF[d][f + 1u] - at, skel_px[d], RFM_SKEL_MAX) >= 0;
+        skel_have[d] = (uint8_t)(f + 1u);
+    }
+    return skel_ok[d] ? skel_px[d] : 0;
+}
 static void home_skel(const tb_view_t *v)
 {
     uint16_t ink[3], warm, cool, lut[16];
@@ -904,7 +920,9 @@ static void home_skel(const tb_view_t *v)
         if (on)                                          /* its light on the floor, flaring on the step */
             pool(x + w / 2, floor_y, 26 + (int32_t)fl / 15, d ? cool : warm, 3u + fl / 40u);
         art_lut(lut, ink, on ? 200u + fl * 110u / 150u : 80u);
-        art_blit(RFM_SKEL_RLE[d] + RFM_SKEL_OFF[d][f % RFM_SKEL_NFR], w, RFM_SKEL_H, x, floor_y - RFM_SKEL_H + 1, 0, lut, 0, 0);
+        const uint8_t *px = skel_frame((unsigned)d, f % RFM_SKEL_NFR);
+        if (px)
+            art_blit(px, w, RFM_SKEL_H, x, floor_y - RFM_SKEL_H + 1, 0, lut, 0, 0);
     }
     if (kick_on && dn_kick && now - dn_kick < 60u)       /* the strobe's edges on the kick */
         cv_rect(0, 0, 2, GR_H, warm), cv_rect(238, 0, 2, GR_H, warm);

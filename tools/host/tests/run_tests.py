@@ -10,7 +10,7 @@ What runs here is the SIMULATION: the FM-1's own processor, its screen's timing,
 
 The builds: rfm_shot (as tools/host/build.sh), rfm_asan (AddressSanitizer + UndefinedBehaviorSanitizer), rfm_truth
 (every screen cell sent each frame: what the screen should show, to check the cells the firmware skips)."""
-import argparse, json, os, random, re, subprocess, sys, time
+import argparse, importlib.util, json, os, random, re, subprocess, sys, time
 import numpy as np
 
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "..", ".."))
@@ -253,6 +253,22 @@ def t_clock():
     record("NOTES-SEL", "PASS" if v < -90 else "FAIL", f"a note held while the track changes, let go: {v:.0f} dB 3 s later")
 
 
+def t_extra():
+    """the tests in extra/: each file's run(h), h this module"""
+    d = os.path.join(T, "extra")
+    files = sorted(f for f in os.listdir(d) if f.endswith(".py")) if os.path.isdir(d) else []
+    if not files:
+        record("EXTRA", "FAIL", "no test file in extra/")
+    for f in files:
+        spec = importlib.util.spec_from_file_location(f"extra_{f[:-3]}", os.path.join(d, f))
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        before = len(results)
+        mod.run(sys.modules[__name__])
+        if len(results) == before:
+            record(f"EXTRA-{f[:-3].upper()}", "FAIL", f"extra/{f} recorded nothing")
+
+
 def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--fuzz", type=int, default=30)
@@ -265,7 +281,7 @@ def main():
     print("building ...")
     build()
     for name, fn in (("BOOT", t_boot_led), ("SCEN", t_scenarios), ("FUZZ", lambda: t_fuzz(o.fuzz, o.seed)),
-                     ("AUDIO", t_audio), ("CLOCK", t_clock), ("SCREEN", t_screen)) + ((("PERF", t_perf),) if o.perf else ()):
+                     ("AUDIO", t_audio), ("CLOCK", t_clock), ("SCREEN", t_screen), ("EXTRA", t_extra)) + ((("PERF", t_perf),) if o.perf else ()):
         if o.only and not name.startswith(o.only):
             continue
         print(name)
