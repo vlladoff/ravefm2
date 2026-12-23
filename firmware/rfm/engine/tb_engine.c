@@ -395,6 +395,7 @@ static struct {
     uint32_t t, per, first, seen;        /* the last pulse's time (filtered), the period, the first pulse, the last */
     uint32_t n, sps;                     /* pulses since Start (the last one's place), a sixteenth in samples */
     int32_t adj;                         /* samples the running 32nd is longer by */
+    uint16_t bpm10;                      /* the tempo shown, the breaks' */
     uint8_t cnt, far, live, run, arm;    /* arm: 1 Start, 2 Continue: from the next pulse */
 } ck __attribute__((section(".bss.ck")));
 
@@ -428,8 +429,9 @@ void tb_engine_clock_in(unsigned st, uint32_t t)
             uint32_t p = ck.per < CK_HZ / 120u ? CK_HZ / 120u : ck.per > CK_HZ / 12u ? CK_HZ / 12u : ck.per;
             uint32_t s = (p * 441u + 20000u) / 40000u, d = s > ck.sps ? s - ck.sps : ck.sps - s;
             if (!ck.live || d > s / 256u)
-                ck.sps = s, tb_proj.bpm10 = (uint16_t)((CK_HZ * 5u / 2u + p / 2u) / p * 10u);   /* (shown whole) */
+                ck.sps = s, ck.bpm10 = (uint16_t)((CK_HZ * 5u / 2u + p / 2u) / p * 10u);   /* (shown whole) */
             ck.live = 1;
+            tb_proj.bpm10 = ck.bpm10;                 /* (each pulse: a tempo set here meanwhile does not hold) */
         }
     }
     ck.seen = t;

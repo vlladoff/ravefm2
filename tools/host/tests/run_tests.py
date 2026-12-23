@@ -234,6 +234,8 @@ def t_clock():
         a = go(script)
         s = a[a[:, 0] > a[-1, 0] - tail, 1]
         record(tid, "PASS" if len(s) and np.abs(s).max() < 4 else "FAIL", f"the last {tail} s: {s.min():+.2f}..{s.max():+.2f} ms")
+    a = go("z1 c12000 W3000 s1 W3000 B8 H7 E0,10 U7 W1000")
+    record("CLOCK-KNOB", "PASS" if a[-1, 2] == 1200 else "FAIL", f"the tempo turned while a clock leads: shown {a[-1, 2] / 10}")
     del os.environ["RFM_CLKLOG"]
     quiet = "W2800 z{} n1,60,110 W300 n1,60,0 W200"   # (nothing plays: only the notes from outside are heard)
     lv = [db(run("rfm_shot", quiet.format(m), wav=True)[1][int(2.8 * FS):]) for m in (0, 1, 2)]
