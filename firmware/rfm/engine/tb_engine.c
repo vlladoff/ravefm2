@@ -2009,9 +2009,10 @@ static void follow(uint32_t tl, uint32_t done)        /* at a 32nd's start: how 
     ck.adj = tb_clamp(e / 2, -lim, lim);
 }
 /* (fork, Dec 2026) the mix's fraction, left and right, in 1/256 of a 16-bit step: what the products above it drop, the
- * output being 24-bit; zeros between two renders. Only while the last block's mix was under -24 dBFS (fine): over it the
- * sound hides what is dropped, and the FM-1's time is needed for the sound itself; back over -18 (no flicker between) */
+ * output being 24-bit; zeros between two renders. Only once the mix has been under -24 dBFS for 0.25 s (fine): over it the
+ * sound hides what is dropped, and between two beats the FM-1's time is needed for the sound itself */
 static uint8_t fine;
+static uint32_t soft;                                 /* samples the mix has been under -24 dBFS */
 static int32_t mixfl[TB_BLOCK] __attribute__((section(".bss.mixfl"))), mixfr[TB_BLOCK] __attribute__((section(".bss.mixfr")));
 #if TB_LITE || defined(RFM2)
 enum { CEIL = 23197, KNEE = 25500 };
@@ -2736,7 +2737,8 @@ void tb_engine_render(int32_t *out, unsigned n)
                 out[2 * i + 1] = tb_clamp(sr, -32767, 32767) * 256;
             }
         memset(mixfl, 0, sizeof mixfl), memset(mixfr, 0, sizeof mixfr);
-        fine = pk < (fine ? 4096 : 2048);
+        soft = pk < 2048 ? soft + (soft < 1u << 30 ? n : 0u) : 0u;
+        fine = soft > 11025u;
     }
     for (t = 0; t < TB_TRACKS; t++)
         if (active[t])
