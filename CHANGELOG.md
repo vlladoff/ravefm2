@@ -2,6 +2,26 @@
 
 This fork's versions. Before them: [MorrisKraken/ravefm2](https://github.com/MorrisKraken/ravefm2/releases) v2.0.
 
+## v2.2.0-beta.1
+
+Tested on the PC and in the fm1-emu emulator, not yet on a real FM-1. The update loader is v2.0's, byte for byte.
+
+### Added
+- **OTT** on every track (FX > EXTRA > TYPE: OTT): a two-band upward and downward compressor into a soft clip, with DEPTH,
+  TIME and X-OVER. The law is JIANT FM's.
+
+### Fixed
+- A long note's tail was cut dead at about -66 dB: it now fades out by itself (measured down to -92 dB).
+- Less rounding noise on quiet sound (under -24 dBFS): the synths, the levels and the output are summed finer than 16 bits.
+
+### Under the hood
+- HOME's two skeletons packed without loss: 6 KB of the app slot freed, not a pixel changed.
+- No more processor time than v2.1 with six tracks playing; each OTT adds 2-3 % (measured in the emulator).
+- 9 new tests: the tails, OTT, the packed pictures.
+
+### Projects
+- Load both ways with v2.0 and v2.1; they play without OTT there.
+
 ## v2.1.0-beta.1 (23 December 2026)
 
 Tested on the PC and in the fm1-emu emulator, not yet on a real FM-1.
