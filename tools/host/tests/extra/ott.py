@@ -45,6 +45,17 @@ def hum(h):
              f"a note's peak {pk:.0f}, the last of 20 s {end:.2f} (0)" + ("" if there else f"; the knobs did not get there: {kn}"))
 
 
+def rest(h):
+    """track 5, FLANGER standing still, its RETURN at its top, then OTT, DEPTH at its top: silent by itself, before OTT's own way
+    down (from 2.4 s on: what the flanger held for ever was heard moving then)"""
+    err, a = h.run("rfm_shot", "W2800 " + "E1,1 " * 4 + "W100 B2 W200 " + "E0,1 " * 2 + "W200 E2,127 W100 E3,-127 W100 E4,-127 W100 E5,127 "
+                   + "W100 " + "E0,1 " * 3 + "W200 " + "E2,1 " * 4 + "W100 E3,127 W100 E4,-127 W300 K12 W6000", wav=True)
+    on = np.flatnonzero(np.abs(a).max(axis=1))
+    t = (on[-1] - on[0]) / h.FS if len(on) else -1
+    h.record("EXTRA-OTT-REST", "PASS" if np.abs(a).max() > 1000 and 0 < t < 2.2 else "FAIL",
+             f"a note's peak {np.abs(a).max():.0f}, silent {t:.1f} s after its start (under 2.2)")
+
+
 def run(h):
     exe = os.path.join(h.B, "ott_test")
     r = subprocess.run(["gcc", "-O1", "-g", *h.FLAGS.split(), "-fsanitize=address,undefined", "-fno-sanitize-recover=all",
@@ -60,3 +71,4 @@ def run(h):
         h.record(tid, "PASS" if ok else "FAIL", t.stdout.strip() if ok else (t.stderr.strip() or t.stdout.strip())[:300])
     panel(h)
     hum(h)
+    rest(h)

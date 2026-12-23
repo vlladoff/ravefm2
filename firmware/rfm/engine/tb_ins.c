@@ -110,9 +110,10 @@ void tb_ins_run(const tb_ins_set_t *c, tb_ins_t *s, int32_t *x, unsigned n)
         int32_t fb = t == TB_INS_FLANGER ? (int32_t)p3 * 230 : 0, m = t == TB_INS_CHORUS ? mix : 16384;
         for (i = 0; i < n; i++) {
             uint32_t d = base + (uint32_t)(((int64_t)(tb_sin(s->ph) + 32768) * dep) >> 16);
-            int32_t y = tap(s, d);
+            int32_t y = tap(s, d);                    /* (fork, Dec 2026: the return rounded to zero, here and in the
+                                                       * PHASER: rounded down it held an offset for ever) */
             s->ph += inc;
-            s->buf[s->w & (TB_INS_BUF - 1u)] = (int16_t)tb_clamp(x[i] + ((y * fb) >> 15), -32768, 32767);
+            s->buf[s->w & (TB_INS_BUF - 1u)] = (int16_t)tb_clamp(x[i] + y * fb / 32768, -32768, 32767);
             s->w++;
             x[i] += ((y - x[i]) * m) >> 15;
         }
@@ -138,7 +139,7 @@ void tb_ins_run(const tb_ins_set_t *c, tb_ins_t *s, int32_t *x, unsigned n)
             }
             a += da;
             s->ph += inc;
-            v = x[i] + ((s->fb * fb) >> 15);
+            v = x[i] + s->fb * fb / 32768;
             for (k = 0; k < 4; k++) {
                 int32_t y = tb_mul15(v, a) + s->ap[k];      /* (32-bit, the same: tb_dsp.h) */
                 s->ap[k] = tb_clamp(v - tb_mul15(y, a), -(1 << 18), 1 << 18);
