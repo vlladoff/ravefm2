@@ -1104,8 +1104,8 @@ static int get(unsigned ref)
     case R_METRO: return tb_proj.metro <= 8u ? tb_proj.metro : 0;
     case R_MVOL: return tb_proj.metro_vol <= 4u ? tb_proj.metro_vol : 0;
     case R_SYNC: return tb_proj.sync;
-    case R_MIDIOUT: return tb_proj.midi_out & 1u;
-    case R_NOTEIN: return tb_proj.midi_out >> 1;
+    case R_MIDIOUT: return tb_proj.midi_out;
+    case R_NOTEIN: return tb_proj.notes_in;
     case R_SLOT: return slot_sel;
     case R_PNPOS: return pn_pos;
     case R_PNCHR: return (int)pn_idx(tb_proj.pname[pn_pos & 7u]);
@@ -1294,8 +1294,8 @@ static void set(unsigned ref, int v)
     case R_METRO: tb_proj.metro = b; break;
     case R_MVOL: tb_proj.metro_vol = b; break;
     case R_SYNC: tb_proj.sync = b; break;
-    case R_MIDIOUT: tb_proj.midi_out = (uint8_t)((tb_proj.midi_out & ~1u) | b); break;
-    case R_NOTEIN: tb_proj.midi_out = (uint8_t)((tb_proj.midi_out & 1u) | b << 1); break;   /* (MIDI OUT's upper bits: 0, the selected track, in older projects) */
+    case R_MIDIOUT: tb_proj.midi_out = b; break;
+    case R_NOTEIN: tb_proj.notes_in = b; break;
     case R_SLOT: slot_sel = b, sys_ask = 0; break;
     case R_PNPOS: pn_pos = b & 7u; break;
     case R_PNCHR: {                                   /* (a letter set; the spaces at the end: none, 0) */
@@ -2995,17 +2995,17 @@ static void midi_tick(void)
         return;
     while (mq_r != mq_w) {                            /* notes from outside: as NOTES IN says (the selected track; none;
                                                        * channels 1..6 on tracks 1..6) */
-        unsigned note = mq[mq_r][1] & 127u, vel = mq[mq_r][2], in = tb_proj.midi_out >> 1, t = sel, k = note;
-        if (in == 2u)
+        unsigned note = mq[mq_r][1] & 127u, vel = mq[mq_r][2], in = tb_proj.notes_in, t = sel, k = note;
+        if (in == 2u)                                 /* (its channel says its track, its end's too) */
             t = mq[mq_r][0] & 15u;
-        if (!vel && on[k])                            /* (its end: to the track that began it, whatever is selected now) */
+        else if (!vel && on[k])                       /* (its end: to the track that began it, whatever is selected now) */
             t = on[k] - 1u;
-        else if (in == 1u || t >= TB_TRACKS)
+        else if (in == 1u)
             t = TB_TRACKS;
         mq_r = (uint8_t)((mq_r + 1u) & 31u);
         if (t >= TB_TRACKS)
             continue;
-        on[k] = (uint8_t)(vel ? t + 1u : 0u);
+        on[k] = (uint8_t)(vel && in != 2u ? t + 1u : 0u);
         if (is_drum(t)) {                             /* (General MIDI's drums onto the 909's pieces) */
             static const int8_t GM[16] = {TB909_BD, TB909_RS, TB909_SD, TB909_CP, TB909_SD, TB909_LT, TB909_CH, TB909_LT,
                                           TB909_CH, TB909_MT, TB909_OH, TB909_MT, TB909_HT, TB909_CR, TB909_HT, TB909_RD};
@@ -3015,7 +3015,7 @@ static void midi_tick(void)
         }
         tb_engine_note(t, note, vel);
     }
-    if ((tb_proj.midi_out & 1u) && !tb_proj.sync) {          /* MIDI OUT: start, stop and 24 clocks a beat */
+    if (tb_proj.midi_out && !tb_proj.sync) {        /* MIDI OUT: start, stop and 24 clocks a beat */
         uint8_t msg = 0;
         unsigned k = 0;
         if (tb_engine_playing() && !was_playing)

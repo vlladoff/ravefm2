@@ -240,6 +240,12 @@ def t_clock():
     quiet = "W2800 z{} n1,60,110 W300 n1,60,0 W200"   # (nothing plays: only the notes from outside are heard)
     lv = [db(run("rfm_shot", quiet.format(m), wav=True)[1][int(2.8 * FS):]) for m in (0, 1, 2)]
     record("NOTES-IN", "PASS" if lv[0] > -60 and lv[1] < -90 and lv[2] > -60 else "FAIL", f"SEL {lv[0]:.0f} dB, OFF {lv[1]:.0f} dB, CH1-6 {lv[2]:.0f} dB")
+    two = "W2800 z2 n5,60,110 n6,60,110 W400 n5,60,0 n6,60,0 W4000"
+    v = db(run("rfm_shot", two, wav=True)[1][-FS:])
+    record("NOTES-TWO", "PASS" if v < -90 else "FAIL", f"one note on two channels, both let go: {v:.0f} dB 3 s later")
+    sel = "W2800 E1,4 z0 n1,60,110 W200 E1,1 n1,60,0 W4000"   # (another track chosen while it is held)
+    v = db(run("rfm_shot", sel, wav=True)[1][-FS:])
+    record("NOTES-SEL", "PASS" if v < -90 else "FAIL", f"a note held while the track changes, let go: {v:.0f} dB 3 s later")
 
 
 def main():

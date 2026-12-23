@@ -169,7 +169,7 @@ typedef struct {
     uint8_t fx_vol[4];
     /* (v25, from its spare room: zeros, no name - older projects) the project's name, up to 8 letters (0 ends it) */
     char pname[8];
-    uint8_t spare[1];
+    uint8_t notes_in;                         /* (fork, the last spare byte) MIDI notes: 0 the selected track (older projects), 1 none, 2 CH1-6 */
 } tb_project_t;
 enum { TB_RISER_CLASSIC, TB_RISER_NOISE, TB_RISER_WIND, TB_RISER_SIREN, TB_RISER_SAW, TB_RISER_SNARE, TB_NRISER };
 extern const char *const TB_RISER_NAME[TB_NRISER];

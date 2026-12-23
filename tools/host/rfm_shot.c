@@ -371,7 +371,7 @@ int main(int argc, char **argv)
         case 'c': if (v) { double p = 44100.0 * 60 / (v / 100.0) / 24; if (!ck_per) ck_next = frames; ck_per = p; } else ck_per = 0; break;
         case 's': ck_st = v; run(3); break;
         case 'n': { int no = 0, ve = 0; uint8_t m[3]; sscanf(a + 1, "%d,%d,%d", &v, &no, &ve); m[0] = (uint8_t)(0x90 | (v - 1)), m[1] = (uint8_t)no, m[2] = (uint8_t)ve; fm1_app_midi_received(2, m, 3); run(20); break; }
-        case 'z': tb_proj.sync = 1, tb_proj.midi_out = (uint8_t)(1 | v << 1); break;   /* (SYNC MIDI, NOTES IN v) */
+        case 'z': tb_proj.sync = 1, tb_proj.notes_in = (uint8_t)v; break;   /* (SYNC MIDI, NOTES IN v) */
         case 'p': {                                     /* (p: every preset, for the manual) */
             extern const tb_kick_preset_t TB_KICK_PRESETS[]; extern const unsigned TB_KICK_NPRESETS;
             extern const tb_syn_sound_t TBS_SOUND[]; extern const unsigned TBS_NSOUND;

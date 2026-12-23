@@ -2967,7 +2967,7 @@ v7:
 v8:                                                   /* (what an older project lacks: zeros, not what was there) */
     tb_proj.riser_type = 0;
     memset(tb_proj.riser_lvl, 0, sizeof tb_proj.riser_lvl);
-    memset(tb_proj.spare, 0, sizeof tb_proj.spare);
+    tb_proj.notes_in = 0;
 v9:
     tb_proj.version = TB_VERSION;
 }
